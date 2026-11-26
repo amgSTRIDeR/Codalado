@@ -19,7 +19,7 @@ External models never get direct shell or filesystem access.
 
 ## 2. Current status (important)
 
-- The project is in the **planning stage**. There is no application code yet: the repository contains only documentation and the dev environment.
+- The project is in the **planning stage**. There is no application code yet; the repository includes Python project metadata and quality-check tooling.
 - Target version: `v0.1.0` (MVP in ~20 working days, see `MVP_PLAN.md`).
 - All MVP checklist items are open. **Do not mark an item as done or describe a feature in the README as working
   until it is actually implemented and verified by tests.**
@@ -34,6 +34,7 @@ External models never get direct shell or filesystem access.
 | `MVP_PLAN.md` | Detailed MVP plan (Russian): scope, day-by-day plan, acceptance criteria, metrics, demo |
 | `PROJECT.md` | This file — instructions for agents |
 | `AGENTS.md` | Global agent rules (mounted from outside, read-only) |
+| `pyproject.toml`, `Makefile`, `tests/` | Python project metadata and local quality checks |
 | `.claude/settings.json`, `.github/hooks/rtk-rewrite.json` | RTK hooks for Claude Code and Copilot |
 | `Dockerfile.dev`, `docker-compose.dev.yml`, `.devcontainer/` | Dev environment |
 
@@ -121,16 +122,18 @@ Educational comment markers:
 ## 7. Testing and quality
 
 ```bash
-uv run ruff check .
-uv run ruff format .      # if the formatter is enabled in config
-uv run pytest
+make check                # Ruff lint + pytest
+make lint                 # Ruff only
+make test                 # pytest only
 ```
 
+- Install the development tools with `uv sync --group dev`.
+- Keep `uv.lock` committed; update it with `uv lock` when dependency declarations change.
 - Unit and CI tests use **mock LLM clients**: no GPU, Ollama, network or API keys. Real-model tests are separate
   (a marker such as `@pytest.mark.real_llm`, skipped by default).
 - Every security feature comes with negative tests (refusal, path escape, invalid patch, secret in payload).
 - For comments: tests that the AST is preserved and add → remove is reversible.
-- Before finishing a task, Ruff and pytest must pass. Never claim something works without running the checks.
+- Before finishing a task, `make check` must pass. Never claim something works without running the check.
 - The benchmark (30–50 prompts) measures routing accuracy, share of tasks solved locally, cost, tokens and latency.
   The 90% / 70% targets are goals — **do not publish them as results** before measuring.
 
@@ -146,16 +149,14 @@ uv run pytest
 
 ## 9. Dev environment
 
-- `docker-compose.dev.yml` starts the `app-dev` service (image `python:3.12-slim-bookworm` with Git, OpenSSH, curl,
-  RTK); the project is mounted at `/app`, the venv lives in `/opt/venv`. The container runs `sleep infinity`; work is
-  done through the devcontainer (VS Code / PyCharm).
+- `docker-compose.dev.yml` starts the `app-dev` service (image `python:3.12-slim-bookworm` with Git, GNU Make,
+  OpenSSH, curl, RTK and uv); the project is mounted at `/app`, the venv lives in `/opt/venv`. The container runs
+  `sleep infinity`; work is done through the devcontainer (VS Code / PyCharm).
 - Claude Code CLI is installed in the image (`claude`). Its config/login is stored in `CLAUDE_CONFIG_DIR=/root/.claude`
   on the `claude_config` named volume, so it survives rebuilds. First run: `claude` and log in via the printed URL.
-- `postCreateCommand` installs dependencies with `pip` (`requirements.txt` or `pip install -e .`) and, if a `skills/`
+- `postCreateCommand` installs project and development dependencies with `uv sync --group dev` and, if a `skills/`
   directory exists, symlinks it to `~/.copilot/skills`.
 - **Known mismatches (fix only after agreeing with the owner):**
-  - the image has no `uv`, although the project targets uv — once `pyproject.toml` exists, add uv to `Dockerfile.dev`
-    and switch `postCreateCommand` to `uv sync`;
   - ports 5000/8000 are forwarded although the MVP has no web server;
   - Ollama is not started in the container: access to the host Ollama must be configured separately
     (e.g. `base_url` pointing to `host.docker.internal:11434`);

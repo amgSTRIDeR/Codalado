@@ -5,6 +5,7 @@ WORKDIR /app
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         git \
+        make \
         openssh-client \
         curl \
         ca-certificates \
@@ -28,11 +29,12 @@ RUN curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/refs/heads/master/in
 RUN curl -fsSL https://claude.ai/install.sh | bash \
     && /root/.local/bin/claude --version
 
-RUN python -m pip install --upgrade pip setuptools wheel \
+RUN python -m pip install --upgrade pip setuptools wheel uv \
     && python -m venv /opt/venv \
     && mkdir -p /root/.copilot
 
 ENV PATH="/opt/venv/bin:/root/.local/bin:${PATH}" \
+    UV_PROJECT_ENVIRONMENT=/opt/venv \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     CLAUDE_CONFIG_DIR=/root/.claude
