@@ -107,6 +107,7 @@ tmp/
 .idea/
 .vscode/*
 !.vscode/extensions.json
+!.vscode/settings.json
 *.swp
 *~
 .DS_Store

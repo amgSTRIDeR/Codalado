@@ -1,0 +1,12 @@
+{
+  // Never auto-approve destructive terminal commands in Copilot agent mode.
+  // Patterns are unanchored so they also match commands rewritten by RTK ("rtk git push ...").
+  "chat.tools.terminal.autoApprove": {
+    "/\\brm\\s+(-\\w*[rRf]|--recursive|--force)/": false,
+    "/\\bfind\\b.*\\s-delete\\b/": false,
+    "/\\bgit\\s+push\\b.*(\\s-f\\b|--force|\\s\\+\\S)/": false,
+    "/\\bgit\\s+(reset\\s+--hard|clean\\b|checkout\\s+--|restore\\b|branch\\s+-D|stash\\s+(drop|clear)|filter-(branch|repo))/": false,
+    "/\\b(DROP|TRUNCATE)\\s+(TABLE|DATABASE|SCHEMA)\\b/i": false,
+    "/\\b(dropdb|docker\\s+(volume\\s+rm|system\\s+prune))\\b/": false
+  }
+}
