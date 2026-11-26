@@ -3,7 +3,8 @@
 This file is the primary source of project context for AI agents (Copilot, Claude, Codex, etc.).
 General, project-independent agent rules live in `AGENTS.md` (in the dev container it is mounted read-only
 from `~/.copilot/AGENTS.md` — **do not edit it or commit changes to it**). Everything specific to Codalado is here.
-`CLAUDE.md` and `.github/copilot-instructions.md` are thin entry points that point to this file.
+Agents reach this file through `AGENTS.md`; do not create separate per-agent instruction files
+(`CLAUDE.md`, `.github/copilot-instructions.md`, etc.) — put project-specific guidance here.
 
 ## 1. What the project is
 
@@ -32,8 +33,6 @@ External models never get direct shell or filesystem access.
 | `PROJECT_PLAN.md` | General plan (Russian): principles, architecture, modules, stages v0.1–v0.4 |
 | `MVP_PLAN.md` | Detailed MVP plan (Russian): scope, day-by-day plan, acceptance criteria, metrics, demo |
 | `PROJECT.md` | This file — instructions for agents |
-| `CLAUDE.md` | Claude Code entry point (imports this file, RTK notes) |
-| `.github/copilot-instructions.md` | Copilot entry point (points to this file, RTK notes) |
 | `AGENTS.md` | Global agent rules (mounted from outside, read-only) |
 | `.claude/settings.json`, `.github/hooks/rtk-rewrite.json` | RTK hooks for Claude Code and Copilot |
 | `Dockerfile.dev`, `docker-compose.dev.yml`, `.devcontainer/` | Dev environment |
