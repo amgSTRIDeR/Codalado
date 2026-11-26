@@ -1,80 +1,83 @@
-# PROJECT.md — инструкции для агентов по проекту Codalado
+# PROJECT.md — Agent instructions for Codalado
 
-Этот файл — главный источник проектного контекста для AI-агентов (Copilot, Claude, Codex и др.).
-Общие, не зависящие от проекта правила агента лежат в `AGENTS.md` (в dev-контейнере он монтируется
-из `~/.copilot/AGENTS.md` только для чтения — **не редактируй его и не коммить изменения в него**).
-Всё, что относится именно к Codalado, — здесь.
+This file is the primary source of project context for AI agents (Copilot, Claude, Codex, etc.).
+General, project-independent agent rules live in `AGENTS.md` (in the dev container it is mounted read-only
+from `~/.copilot/AGENTS.md` — **do not edit it or commit changes to it**). Everything specific to Codalado is here.
+`CLAUDE.md` and `.github/copilot-instructions.md` are thin entry points that point to this file.
 
-## 1. Что это за проект
+## 1. What the project is
 
-**Codalado** — local-first CLI-ассистент разработчика на Python:
+**Codalado** is a local-first CLI coding assistant written in Python:
 
-- детерминированные инструменты (Git, Ruff, pytest, парсеры) — везде, где можно обойтись без LLM;
-- локальная LLM через Ollama — чат, объяснение кода, выбор инструментов, комментарии, тесты, названия коммитов;
-- внешняя LLM через LiteLLM — только для сложных задач, после проверки секретов, оценки бюджета и **явного подтверждения пользователя**.
+- deterministic tools (Git, Ruff, pytest, parsers) wherever an LLM is not needed;
+- a local LLM via Ollama for chat, code explanations, tool selection, comments, tests and commit messages;
+- an external LLM via LiteLLM only for complex tasks, after secret scanning, budget estimation and **explicit user approval**.
 
-Оркестратор на Python, а не модель, управляет разрешениями, запуском инструментов и изменением файлов.
-Внешняя модель никогда не получает прямого доступа к shell или файловой системе.
+The Python orchestrator — not the model — controls permissions, tool execution and file changes.
+External models never get direct shell or filesystem access.
 
-## 2. Текущее состояние (важно)
+## 2. Current status (important)
 
-- Проект на стадии **планирования**. Кода приложения ещё нет: в репозитории только документация и dev-окружение.
-- Целевая версия — `v0.1.0` (MVP за ~20 рабочих дней, см. `MVP_PLAN.md`).
-- Все пункты MVP-чек-листа открыты. **Не отмечай пункт выполненным и не описывай функцию в README как работающую,
-  пока она реально не реализована и не проверена тестами.**
-- Лицензия не выбрана (MIT — только предложение). Не добавляй файл лицензии без решения владельца.
+- The project is in the **planning stage**. There is no application code yet: the repository contains only documentation and the dev environment.
+- Target version: `v0.1.0` (MVP in ~20 working days, see `MVP_PLAN.md`).
+- All MVP checklist items are open. **Do not mark an item as done or describe a feature in the README as working
+  until it is actually implemented and verified by tests.**
+- No license has been chosen (MIT is only a proposal). Do not add a license file without the owner's decision.
 
-### Файлы репозитория
+### Repository files
 
-| Файл | Назначение |
+| File | Purpose |
 |---|---|
-| `README.md` | Публичное описание (англ.): целевой дизайн, CLI, конфиг, безопасность, roadmap |
-| `PROJECT_PLAN.md` | Общий план (рус.): принципы, архитектура, модули, этапы v0.1–v0.4 |
-| `MVP_PLAN.md` | Детальный план MVP (рус.): объём, план по дням, критерии готовности, метрики, демо |
-| `PROJECT.md` | Этот файл — инструкции для агентов |
-| `AGENTS.md` | Глобальные правила агента (монтируется извне, read-only) |
-| `Dockerfile.dev`, `docker-compose.dev.yml`, `.devcontainer/` | Dev-окружение |
+| `README.md` | Public description (English): target design, CLI, config, security, roadmap |
+| `PROJECT_PLAN.md` | General plan (Russian): principles, architecture, modules, stages v0.1–v0.4 |
+| `MVP_PLAN.md` | Detailed MVP plan (Russian): scope, day-by-day plan, acceptance criteria, metrics, demo |
+| `PROJECT.md` | This file — instructions for agents |
+| `CLAUDE.md` | Claude Code entry point (imports this file, RTK notes) |
+| `.github/copilot-instructions.md` | Copilot entry point (points to this file, RTK notes) |
+| `AGENTS.md` | Global agent rules (mounted from outside, read-only) |
+| `.claude/settings.json`, `.github/hooks/rtk-rewrite.json` | RTK hooks for Claude Code and Copilot |
+| `Dockerfile.dev`, `docker-compose.dev.yml`, `.devcontainer/` | Dev environment |
 
-При расхождении документов приоритет такой: решение владельца в чате → `MVP_PLAN.md` (объём и критерии MVP) →
-`PROJECT_PLAN.md` → `README.md`. Обнаружив противоречие — сообщи о нём, а не исправляй молча.
+If documents disagree, the order of precedence is: the owner's decision in chat → `MVP_PLAN.md` (MVP scope and criteria) →
+`PROJECT_PLAN.md` → `README.md`. If you find a contradiction, report it instead of silently fixing it.
 
-## 3. Технологический стек
+## 3. Tech stack
 
-- **Python 3.12+**, менеджер зависимостей **uv** (`uv sync`, `uv run …`), конфигурация проекта — `pyproject.toml`.
-- **CLI:** Typer + Rich. Опционально Prompt Toolkit — только если базовых средств не хватает.
-- **Конфиг и схемы:** YAML + Pydantic (`config.example.yaml` в репозитории, `config.yaml` — локальный, не коммитится).
-- **LLM:** Ollama (кандидат — `qwen2.5-coder:7b`/`14b`, выбор не финальный), LiteLLM для внешних провайдеров.
-- **Обработка кода:** `tokenize`, `ast` (LibCST — опционально).
-- **Инструменты:** Git, Ruff, pytest, Gitleaks, Docker (изоляция), GitHub Actions (CI).
-- Архитектура — **модульный монолит**. В MVP **нет** веб-сервера, БД, RAG, мультиагентности, агентных фреймворков.
+- **Python 3.12+**, dependency manager **uv** (`uv sync`, `uv run …`), project config in `pyproject.toml`.
+- **CLI:** Typer + Rich. Prompt Toolkit is optional, only if the basics are not enough.
+- **Config and schemas:** YAML + Pydantic (`config.example.yaml` is committed; `config.yaml` is local and never committed).
+- **LLMs:** Ollama (candidate: `qwen2.5-coder:7b`/`14b`, not final), LiteLLM for external providers.
+- **Code processing:** `tokenize`, `ast` (LibCST optional).
+- **Tools:** Git, Ruff, pytest, Gitleaks, Docker (isolation), GitHub Actions (CI).
+- Architecture: a **modular monolith**. The MVP has **no** web server, database, RAG, multi-agent setup or agent frameworks.
 
-Новые зависимости добавляй только при реальной необходимости и через `uv add`; кратко обоснуй выбор.
+Add new dependencies only when genuinely needed, via `uv add`, with a short justification.
 
-## 4. Архитектура и модули
+## 4. Architecture and modules
 
 ```
-User/CLI → Orchestrator → Task Router ─┬─ Skill Engine (детерминированные инструменты)
-                                       ├─ Local LLM (Ollama) → может вызывать Skill Engine
-                                       └─ External Gateway → оптимизация промпта + проверка приватности
-                                                            → бюджет + подтверждение → External LLM (LiteLLM)
-               все результаты → обработка и валидация → User
+User/CLI → Orchestrator → Task Router ─┬─ Skill Engine (deterministic tools)
+                                       ├─ Local LLM (Ollama) → may call Skill Engine
+                                       └─ External Gateway → prompt optimization + privacy checks
+                                                            → budget + approval → External LLM (LiteLLM)
+               all results → processing and validation → User
 ```
 
-| Модуль | Ответственность |
+| Module | Responsibility |
 |---|---|
-| CLI / Session | Команды Typer, интерактивный чат, контекст сессии в памяти |
-| Orchestrator / Router | Выбор исполнителя (скил → локальная модель → внешний API), лимит итераций/tool calls, ошибки |
-| LLM Clients | Общий интерфейс для Ollama и LiteLLM, таймауты, обработка ошибок |
-| Prompt Processor | Перевод/сокращение запросов без потери требований; код и идентификаторы не трогать |
-| Skill Engine | Статический реестр инструментов, Pydantic-схемы аргументов, проверка путей, таймауты |
-| Code Processor | Учебные комментарии, генерация тестов, обработка патчей |
-| Security | Ограничение путей, поиск секретов, подтверждения, изоляция выполнения |
-| Usage Tracker | Оценка токенов/стоимости до запроса, фактический usage после |
+| CLI / Session | Typer commands, interactive chat, in-memory session context |
+| Orchestrator / Router | Executor selection (skill → local model → external API), iteration/tool-call limits, errors |
+| LLM Clients | Common interface for Ollama and LiteLLM, timeouts, error handling |
+| Prompt Processor | Translating/shortening prompts without losing requirements; never alter code or identifiers |
+| Skill Engine | Static tool registry, Pydantic argument schemas, path checks, timeouts |
+| Code Processor | Educational comments, test generation, patch handling |
+| Security | Path restrictions, secret scanning, approvals, execution isolation |
+| Usage Tracker | Pre-request token/cost estimation, actual usage after the request |
 
-Рекомендуемая раскладка (уточняется при старте разработки): `src/codalado/<модуль>/`, тесты в `tests/`,
-точка входа CLI — команда `codalado`, объявленная в `pyproject.toml`.
+Suggested layout (to be confirmed when development starts): `src/codalado/<module>/`, tests in `tests/`,
+CLI entry point `codalado` declared in `pyproject.toml`.
 
-## 5. Планируемый CLI
+## 5. Planned CLI
 
 ```bash
 codalado doctor | chat | ask "..." | explain <file>
@@ -84,88 +87,108 @@ codalado comments add <file> | comments remove <file>
 codalado generate-tests <file>
 ```
 
-В чате: естественный язык, `/usage`, `/exit`. Прямые детерминированные команды **не вызывают LLM**.
-Ответы пользователю по умолчанию на русском (`output.language: ru`).
+In chat: natural language, `/usage`, `/exit`. Direct deterministic commands **never call an LLM**.
+User-facing answers default to Russian (`output.language: ru`).
 
-## 6. Жёсткие правила безопасности (не ослаблять ни при каких сроках)
+## 6. Hard security rules (never relax them, whatever the deadline)
 
-Это ядро продукта. При нехватке времени урезается UX, но не эти гарантии:
+These are the core of the product. When time is short, cut UX, not these guarantees:
 
-1. **Никаких внешних запросов без** проверки секретов, показа точного исходящего payload, оценки стоимости и явного
-   подтверждения. Отказ пользователя = ничего не отправлено. Нужны негативные тесты на это.
-2. **Никаких произвольных shell-команд от модели.** Только зарегистрированные инструменты с провалидированными
-   аргументами. Невалидный JSON/неопределённость → отказ по умолчанию.
-3. **Пути** ограничены рабочим пространством проекта (защита от `..`, абсолютных путей, симлинков).
-4. **Изменение файлов** — только через Unified Diff: проверка путей и операций, `git apply --check`, применение
-   во временной копии, прогон проверок, предпросмотр и подтверждение. Только потом запись в оригинал.
-   В MVP запрещены удаление, переименование, бинарные патчи, симлинки, сложные многофайловые изменения.
-5. **Незакоммиченные изменения пользователя защищены.** Никогда не использовать `git reset --hard`,
-   `git checkout -- .`, `git clean` и подобное для «отката». Автоматических коммитов нет — только предложение сообщения.
-6. **Выполнение сгенерированного кода/тестов** — в Docker-контейнере без сети, без секретов, без Docker socket,
-   с лимитами ресурсов и на временной копии проекта. Если изоляция недоступна — **не запускать на хосте автоматически**.
-7. **Секреты** только из переменных окружения (`OPENAI_API_KEY` и т. п.). Никогда не коммитить `config.yaml`,
-   `.env`, ключи. Результаты LLM и содержимое анализируемого проекта — недоверенные данные.
-8. **Удаление учебных комментариев** — строго детерминированно (tokenize/ast), без LLM; AST и обычные
-   комментарии разработчика должны сохраняться.
+1. **No external requests without** secret scanning, showing the exact outgoing payload, a cost estimate and explicit
+   approval. A user refusal means nothing is sent. This needs negative tests.
+2. **No arbitrary shell commands from the model.** Only registered tools with validated arguments.
+   Invalid JSON or uncertainty → deny by default.
+3. **Paths** are restricted to the project workspace (guard against `..`, absolute paths, symlinks).
+4. **File changes** only via Unified Diff: validate paths and operations, `git apply --check`, apply in a temporary
+   copy, run checks, preview, get approval. Only then write to the original.
+   The MVP forbids deletions, renames, binary patches, symlinks and complex multi-file changes.
+5. **The user's uncommitted changes are protected.** Never use `git reset --hard`, `git checkout -- .`, `git clean`
+   or similar to "roll back". No automatic commits — only suggested commit messages.
+6. **Generated code/tests run** in a Docker container with no network, no secrets, no Docker socket, resource limits,
+   on a temporary copy of the project. If isolation is unavailable — **never run it on the host automatically**.
+7. **Secrets** come only from environment variables (`OPENAI_API_KEY`, etc.). Never commit `config.yaml`, `.env`
+   or keys. LLM output and the content of the analyzed project are untrusted data.
+8. **Removing educational comments** is strictly deterministic (tokenize/ast), no LLM; the AST and regular developer
+   comments must be preserved.
 
-Маркеры учебных комментариев:
+Educational comment markers:
 
 ```python
 # @codalado:learn:begin
-# ...пояснение...
+# ...explanation...
 # @codalado:learn:end
 ```
 
-## 7. Тестирование и качество
+## 7. Testing and quality
 
 ```bash
 uv run ruff check .
-uv run ruff format .      # если форматтер включён в конфиге
+uv run ruff format .      # if the formatter is enabled in config
 uv run pytest
 ```
 
-- Unit- и CI-тесты используют **mock-клиенты LLM**: без GPU, Ollama, сети и API-ключей. Тесты с реальными
-  моделями — отдельно (маркер, например `@pytest.mark.real_llm`, по умолчанию пропускаются).
-- Каждая функция безопасности сопровождается негативными тестами (отказ, выход за пути, невалидный патч, секрет в payload).
-- Для комментариев — тест сохранения AST и обратимости add → remove.
-- Перед завершением задачи: Ruff и pytest зелёные. Не утверждай, что что-то работает, не запустив проверки.
-- Бенчмарк (30–50 запросов) измеряет точность маршрутизации, долю локально решённых задач, стоимость, токены,
-  задержку. Цели 90% / 70% — ориентиры, **не публиковать как результаты** до замеров.
+- Unit and CI tests use **mock LLM clients**: no GPU, Ollama, network or API keys. Real-model tests are separate
+  (a marker such as `@pytest.mark.real_llm`, skipped by default).
+- Every security feature comes with negative tests (refusal, path escape, invalid patch, secret in payload).
+- For comments: tests that the AST is preserved and add → remove is reversible.
+- Before finishing a task, Ruff and pytest must pass. Never claim something works without running the checks.
+- The benchmark (30–50 prompts) measures routing accuracy, share of tasks solved locally, cost, tokens and latency.
+  The 90% / 70% targets are goals — **do not publish them as results** before measuring.
 
-## 8. Git и процесс
+## 8. Git and workflow
 
-- Ветка по умолчанию — `main` (remote: `github.com/amgSTRIDeR/Codalado`). Работа ведётся в отдельных ветках
-  (сейчас есть `hw-1`). Не коммить напрямую в `main`, не делай push без просьбы.
-- Сообщения коммитов — **Conventional Commits** на английском: `feat:`, `fix:`, `docs:`, `test:`, `refactor:`,
-  `chore:`, `ci:`; scope по модулю, например `feat(router): add task classification`.
-- Небольшие, тематически цельные коммиты. Не смешивать рефакторинг и новую функциональность.
-- Обновляй README/планы вместе с кодом, если меняется фактическое поведение (README должен описывать только
-  реально работающее).
+- Default branch is `main` (remote: `github.com/amgSTRIDeR/Codalado`). Work happens in separate branches
+  (currently `hw-1`). Do not commit directly to `main`; do not push unless asked.
+- Commit messages follow **Conventional Commits** in English: `feat:`, `fix:`, `docs:`, `test:`, `refactor:`,
+  `chore:`, `ci:`; scope by module, e.g. `feat(router): add task classification`.
+- Small, focused commits. Do not mix refactoring with new functionality.
+- Update the README/plans together with the code when actual behavior changes (the README must describe only what
+  really works).
 
-## 9. Dev-окружение
+## 9. Dev environment
 
-- `docker-compose.dev.yml` поднимает сервис `app-dev` (образ `python:3.12-slim-bookworm`, Git, OpenSSH),
-  проект монтируется в `/app`, venv в `/opt/venv`. Контейнер запускается как `sleep infinity`; работа — через
-  devcontainer (VS Code / PyCharm).
-- `postCreateCommand` ставит зависимости через `pip` (`requirements.txt` или `pip install -e .`) и, если есть
-  каталог `skills/`, линкует его в `~/.copilot/skills`.
-- **Известные несоответствия (исправлять только по согласованию с владельцем):**
-  - в образе нет `uv`, хотя проект ориентирован на uv — при появлении `pyproject.toml` стоит добавить uv в
-    `Dockerfile.dev` и перевести `postCreateCommand` на `uv sync`;
-  - проброшены порты 5000/8000, хотя в MVP веб-сервера нет;
-  - Ollama в контейнере не запускается: доступ к хостовой Ollama нужно настраивать отдельно
-    (например, `base_url` на `host.docker.internal:11434`);
-  - нет Docker внутри dev-контейнера (и не нужно монтировать Docker socket в sandbox для выполнения кода).
+- `docker-compose.dev.yml` starts the `app-dev` service (image `python:3.12-slim-bookworm` with Git, OpenSSH, curl,
+  RTK); the project is mounted at `/app`, the venv lives in `/opt/venv`. The container runs `sleep infinity`; work is
+  done through the devcontainer (VS Code / PyCharm).
+- Claude Code CLI is installed in the image (`claude`). Its config/login is stored in `CLAUDE_CONFIG_DIR=/root/.claude`
+  on the `claude_config` named volume, so it survives rebuilds. First run: `claude` and log in via the printed URL.
+- `postCreateCommand` installs dependencies with `pip` (`requirements.txt` or `pip install -e .`) and, if a `skills/`
+  directory exists, symlinks it to `~/.copilot/skills`.
+- **Known mismatches (fix only after agreeing with the owner):**
+  - the image has no `uv`, although the project targets uv — once `pyproject.toml` exists, add uv to `Dockerfile.dev`
+    and switch `postCreateCommand` to `uv sync`;
+  - ports 5000/8000 are forwarded although the MVP has no web server;
+  - Ollama is not started in the container: access to the host Ollama must be configured separately
+    (e.g. `base_url` pointing to `host.docker.internal:11434`);
+  - there is no Docker inside the dev container (and the Docker socket must not be mounted into the execution sandbox).
 
-## 10. Как агенту работать над задачами
+## 10. RTK (token-saving shell proxy)
 
-1. Сверься с `MVP_PLAN.md`: задача входит в объём MVP? Если нет (персистентная история, SQLite, IDE, RAG,
-   произвольный shell, автокоммиты и т. п.) — не реализуй, а предложи отложить.
-2. Следуй порядку плана: сначала рабочая сквозная функциональность, затем удобство интерфейса.
-3. Пиши типизированный код (type hints, Pydantic-модели для внешних данных и ответов моделей), с понятными
-   ошибками и таймаутами для всех внешних вызовов и subprocess.
-4. `subprocess` — только со списком аргументов, без `shell=True`, с таймаутом и `cwd` внутри рабочего пространства.
-5. Добавляй тесты вместе с кодом; для LLM-зависимой логики — через mock.
-6. Не выдумывай результаты, бенчмарки и статус. Если что-то не проверено — так и пиши.
-7. Если функцию безопасности не удаётся довести до готовности — явно отключи её или пометь как ограничение,
-   но не обходи проверки.
+[RTK](https://github.com/rtk-ai/rtk) rewrites agent shell commands (e.g. `git status` → `rtk git status`) and
+compacts their output before it reaches the model's context. It only affects commands the agent runs in a shell;
+chat messages and files read by built-in tools are not compressed.
+
+- **Installed** in `Dockerfile.dev` (binary on `PATH`). Outside the container, install it on the host yourself
+  and verify with `rtk --version` and `rtk gain` (another crate named `rtk` exists — `rtk gain` must show the savings dashboard).
+- **Claude Code:** project hook in `.claude/settings.json` (`PreToolUse`, matcher `Bash`, `rtk hook claude`).
+- **Copilot (VS Code Chat and Copilot CLI):** `.github/hooks/rtk-rewrite.json` (`rtk hook copilot`). VS Code rewrites
+  transparently; Copilot CLI denies the raw command and suggests the `rtk` variant — retry with it.
+- Both hooks exit silently if `rtk` is not installed, so commands still run unmodified.
+- Built-in Read/Grep/Glob tools bypass the hook; use `rtk read`, `rtk grep`, `rtk find` for large outputs.
+- `rtk pytest` shows failures only with trimmed tracebacks, and `rtk ruff check` groups issues. When you need the full
+  output (debugging, verifying a fix), run `rtk proxy <cmd>`. Never treat compacted output as proof that nothing failed —
+  check the exit code and summary line.
+- Do not run `rtk init -g` from inside agent tasks: it changes user-global config. Global setup is the owner's decision.
+- Useful commands: `rtk gain` (savings stats), `rtk discover` (missed opportunities), `rtk init --show` (hook status).
+
+## 11. How agents should work on tasks
+
+1. Check `MVP_PLAN.md`: is the task within MVP scope? If not (persistent history, SQLite, IDE, RAG, arbitrary shell,
+   auto-commits, etc.), do not implement it — propose deferring it.
+2. Follow the plan's order: working end-to-end functionality first, interface polish second.
+3. Write typed code (type hints, Pydantic models for external data and model responses), with clear errors and
+   timeouts for every external call and subprocess.
+4. `subprocess` only with an argument list, no `shell=True`, with a timeout and a `cwd` inside the workspace.
+5. Add tests together with code; mock anything LLM-dependent.
+6. Never invent results, benchmarks or status. If something is unverified, say so.
+7. If a security feature cannot be finished, explicitly disable it or document it as a limitation — never bypass the checks.

@@ -17,6 +17,7 @@ services:
     volumes:
       - .:/app
       - app_pip_cache:/root/.cache/pip
+      - claude_config:/root/.claude
 
     environment:
       PYTHONUNBUFFERED: "1"
@@ -24,3 +25,4 @@ services:
 
 volumes:
   app_pip_cache:
+  claude_config:
