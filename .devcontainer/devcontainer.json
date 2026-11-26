@@ -1,0 +1,36 @@
+{
+  "name": "Python Dev Container",
+
+  "dockerComposeFile": "../docker-compose.dev.yml",
+  "service": "app-dev",
+  "workspaceFolder": "/app",
+
+  "mounts": [
+    "source=${localEnv:HOME}/.copilot/AGENTS.md,target=/app/AGENTS.md,type=bind,readonly"
+  ],
+
+  "overrideCommand": false,
+  "shutdownAction": "stopCompose",
+
+  "forwardPorts": [
+    5000,
+    8000
+  ],
+
+  "waitFor": "postCreateCommand",
+
+  "postCreateCommand": "if [ -f requirements.txt ]; then python -m pip install -r requirements.txt; elif [ -f pyproject.toml ]; then python -m pip install -e .; fi && mkdir -p \"$HOME/.copilot\" && if [ -d \"$PWD/skills\" ]; then ln -sfn \"$PWD/skills\" \"$HOME/.copilot/skills\"; fi",
+
+  "customizations": {
+    "jetbrains": {
+      "backend": "PyCharm"
+    },
+    "vscode": {
+      "extensions": [
+        "ms-python.python",
+        "ms-python.vscode-pylance",
+        "ms-python.debugpy"
+      ]
+    }
+  }
+}

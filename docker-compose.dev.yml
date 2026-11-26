@@ -1,0 +1,26 @@
+services:
+  app-dev:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+
+    working_dir: /app
+
+    command: sleep infinity
+
+    init: true
+
+    ports:
+      - "5000:5000"
+      - "8000:8000"
+
+    volumes:
+      - .:/app
+      - app_pip_cache:/root/.cache/pip
+
+    environment:
+      PYTHONUNBUFFERED: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+
+volumes:
+  app_pip_cache:
