@@ -19,9 +19,17 @@ services:
       - app_pip_cache:/root/.cache/pip
       - claude_config:/root/.claude
 
+    # Ollama runs on the host, not in this container. host-gateway makes
+    # host.docker.internal resolve on Linux too (Docker Desktop has it built in).
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
     environment:
       PYTHONUNBUFFERED: "1"
       PYTHONDONTWRITEBYTECODE: "1"
+      OLLAMA_HOST: "http://host.docker.internal:11434"
+      # LiteLLM ignores OLLAMA_HOST and reads OLLAMA_API_BASE for ollama/* models.
+      OLLAMA_API_BASE: "http://host.docker.internal:11434"
 
 volumes:
   app_pip_cache:

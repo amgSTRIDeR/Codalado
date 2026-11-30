@@ -26,6 +26,11 @@
       "backend": "PyCharm"
     },
     "vscode": {
+      // The project env is /opt/venv (UV_PROJECT_ENVIRONMENT in Dockerfile.dev);
+      // pin it so the IDE never picks up or activates a stray /app/.venv.
+      "settings": {
+        "python.defaultInterpreterPath": "/opt/venv/bin/python"
+      },
       "extensions": [
         "ms-python.python",
         "ms-python.vscode-pylance",
