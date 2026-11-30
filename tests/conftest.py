@@ -9,7 +9,9 @@ Every test runs offline, without an Ollama daemon and without API keys:
 * ``fake_llm`` replaces the LiteLLM boundary in ``codalado.llm``.
 
 Tests that need a real model are marked ``@pytest.mark.real_llm`` and are
-deselected by default; run them with ``pytest -m real_llm -p no:socket``.
+deselected by default; run them with
+``pytest -m real_llm --force-enable-socket`` (``-p no:socket`` would break the
+``--disable-socket`` option in addopts).
 """
 
 import os
