@@ -68,14 +68,14 @@ The MVP targets Python repositories. A 7B or 14B coding model is an initial cand
 
 ## Getting started (planned)
 
-Prerequisites: Python 3.12+, uv, Git, a running Ollama instance with a compatible local model, and Docker for isolated code execution. Gitleaks and external API credentials are required for the corresponding external workflow. Offline features should work without cloud credentials.
+Prerequisites: Python 3.12+, uv, GNU Make, Git, a running Ollama instance with a compatible local model, and Docker for isolated code execution. Gitleaks and external API credentials are required for the corresponding external workflow. Offline features should work without cloud credentials.
 
 Example setup for the planned repository (replace the URL and provider configuration with actual values):
 
 ```bash
 git clone <repository-url>
 cd codalado
-uv sync
+uv sync --group dev
 ollama pull qwen2.5-coder:7b
 cp config.example.yaml config.yaml
 uv run codalado doctor
@@ -191,14 +191,13 @@ Secret detection is not a guarantee against disclosure. Review outgoing data bef
 
 Future scope: persistent history, repository indexing, semantic search, IDE integration, local API, MCP tools, virtual learning annotations, and more programming languages.
 
-## Testing and evaluation (planned)
+## Testing and evaluation
 
 ```bash
-uv run ruff check .
-uv run pytest
+make check
 ```
 
-CI will use mock LLM clients so tests do not require a GPU or paid API credentials. Real-model checks will be separate. Evaluation will use a reproducible task set to measure routing accuracy, successful local task resolution, external API costs, token usage, latency, and patch/test success. No benchmark results are claimed before measurements are collected.
+`make check` runs Ruff and pytest; `make lint` and `make test` run them separately. CI will use mock LLM clients so tests do not require a GPU or paid API credentials. Real-model checks will be separate. Evaluation will use a reproducible task set to measure routing accuracy, successful local task resolution, external API costs, token usage, latency, and patch/test success. No benchmark results are claimed before measurements are collected.
 
 ## Project plans
 

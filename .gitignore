@@ -1,0 +1,114 @@
+# =============================================================================
+# Secrets and local configuration (see PROJECT.md §6.7)
+# Secrets come only from environment variables; never commit them.
+# =============================================================================
+
+# Environment files (keep only the documented template)
+.env
+.env.*
+*.env
+!.env.example
+
+# Local Codalado config; config.example.yaml is the committed template
+/config.yaml
+/config.yml
+/config.local.*
+*.local.yaml
+*.local.yml
+
+# Keys, certificates and keystores
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.crt
+*.csr
+id_rsa*
+id_ed25519*
+id_ecdsa*
+id_dsa*
+*.gpg
+*.asc
+
+# Credential and token files
+credentials*.json
+service-account*.json
+*secret*.json
+*secrets*.yaml
+*secrets*.yml
+secrets/
+.secrets/
+*.token
+.netrc
+.pypirc
+.npmrc
+
+# Gitleaks reports contain the secrets they found
+gitleaks-report.*
+gitleaks*.json
+gitleaks*.sarif
+
+# Agent tools: personal settings may hold tokens or local permissions
+# (.claude/settings.json with the RTK hook stays tracked)
+.claude/settings.local.json
+.claude/*.local.*
+CLAUDE.local.md
+
+# =============================================================================
+# Python
+# =============================================================================
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments (uv creates .venv; uv.lock must stay committed)
+.venv/
+venv/
+env/
+
+# Packaging / build
+build/
+dist/
+*.egg-info/
+*.egg
+.eggs/
+wheels/
+
+# =============================================================================
+# Tests, linters, coverage
+# =============================================================================
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.pyright/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+.hypothesis/
+.tox/
+.nox/
+
+# =============================================================================
+# Runtime artifacts
+# Logs and benchmark raw output may include prompts, code and API responses.
+# =============================================================================
+*.log
+logs/
+benchmark/results/
+.tmp/
+tmp/
+
+# =============================================================================
+# IDE and OS
+# =============================================================================
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+*.swp
+*~
+.DS_Store
+Thumbs.db

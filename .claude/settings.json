@@ -1,0 +1,52 @@
+{
+  "permissions": {
+    "ask": [
+      "Bash(rm -r:*)",
+      "Bash(rm -f:*)",
+      "Bash(rm -rf:*)",
+      "Bash(rm -fr:*)",
+      "Bash(rm --recursive:*)",
+      "Bash(rm --force:*)",
+      "Bash(sudo rm:*)",
+      "Bash(find * -delete*)",
+      "Bash(git push --force:*)",
+      "Bash(git push -f:*)",
+      "Bash(git push * --force*)",
+      "Bash(git push * -f*)",
+      "Bash(git push * +*)",
+      "Bash(git reset --hard:*)",
+      "Bash(git clean:*)",
+      "Bash(git checkout -- :*)",
+      "Bash(git restore:*)",
+      "Bash(git branch -D:*)",
+      "Bash(git stash drop:*)",
+      "Bash(git stash clear:*)",
+      "Bash(git filter-branch:*)",
+      "Bash(git filter-repo:*)",
+      "Bash(rtk git push:*)",
+      "Bash(rtk git reset:*)",
+      "Bash(rtk git clean:*)",
+      "Bash(rtk git checkout:*)",
+      "Bash(rtk git branch:*)",
+      "Bash(rtk git stash:*)",
+      "Bash(dropdb:*)",
+      "Bash(psql:*)",
+      "Bash(rtk psql:*)",
+      "Bash(docker volume rm:*)",
+      "Bash(docker system prune:*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v rtk >/dev/null 2>&1 || exit 0; exec rtk hook claude"
+          }
+        ]
+      }
+    ]
+  }
+}

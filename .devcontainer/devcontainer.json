@@ -19,7 +19,7 @@
 
   "waitFor": "postCreateCommand",
 
-  "postCreateCommand": "if [ -f requirements.txt ]; then python -m pip install -r requirements.txt; elif [ -f pyproject.toml ]; then python -m pip install -e .; fi && mkdir -p \"$HOME/.copilot\" && if [ -d \"$PWD/skills\" ]; then ln -sfn \"$PWD/skills\" \"$HOME/.copilot/skills\"; fi",
+  "postCreateCommand": "uv sync --group dev && mkdir -p \"$HOME/.copilot\" && if [ -d \"$PWD/skills\" ]; then ln -sfn \"$PWD/skills\" \"$HOME/.copilot/skills\"; fi",
 
   "customizations": {
     "jetbrains": {
