@@ -1,0 +1,56 @@
+"""Test isolation contract.
+
+Every test runs offline, without an Ollama daemon and without API keys:
+
+* ``--disable-socket`` (pyproject.toml) makes any real network call fail.
+* ``_isolate_environment`` (autouse) strips provider credentials and pins
+  ``OLLAMA_HOST`` so a developer's shell cannot leak into tests.
+* ``ollama_api`` mocks the Ollama HTTP API with respx.
+* ``fake_llm`` replaces the LiteLLM boundary in ``codalado.llm``.
+
+Tests that need a real model are marked ``@pytest.mark.real_llm`` and are
+deselected by default; run them with ``pytest -m real_llm -p no:socket``.
+"""
+
+import os
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+import pytest
+import respx
+
+# litellm downloads its model price map on import unless told not to.
+os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
+
+TEST_OLLAMA_URL = "http://ollama.test:11434"
+
+_SECRET_ENV_SUFFIXES = ("_API_KEY", "_API_BASE", "_TOKEN")
+_SECRET_ENV_NAMES = {"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AZURE_API_VERSION"}
+
+
+@pytest.fixture(autouse=True)
+def _isolate_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in list(os.environ):
+        if name in _SECRET_ENV_NAMES or name.endswith(_SECRET_ENV_SUFFIXES):
+            monkeypatch.delenv(name)
+    monkeypatch.setenv("OLLAMA_HOST", TEST_OLLAMA_URL)
+
+
+@pytest.fixture
+def ollama_api():
+    """A respx router for the Ollama API; unmatched requests raise an error."""
+    with respx.mock(base_url=TEST_OLLAMA_URL, assert_all_called=False) as router:
+        yield router
+
+
+@pytest.fixture
+def fake_llm(mocker) -> MagicMock:
+    """Replace the LiteLLM call. Set ``fake_llm.reply = "..."`` to change the answer."""
+
+    def _respond(**_kwargs):
+        message = SimpleNamespace(content=fake.reply)
+        return SimpleNamespace(choices=[SimpleNamespace(message=message)])
+
+    fake = mocker.patch("codalado.llm._litellm_completion", side_effect=_respond)
+    fake.reply = "fake reply"
+    return fake
