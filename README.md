@@ -2,7 +2,7 @@
 
 A local-first AI coding assistant that routes everyday development tasks to a local LLM or deterministic tools and delegates complex requests to external LLMs when needed.
 
-**Project status:** Planned MVP (`v0.1.0`). This README describes the target design and CLI. Commands, installation steps, and features below are not yet verified as implemented.
+**Project status:** MVP in development (`v0.1.0`). Only `codalado doctor` is implemented so far. The rest of this README describes the target design and CLI; other commands, installation steps, and features below are not yet implemented.
 
 ## Motivation
 
@@ -26,6 +26,8 @@ Cloud LLMs are useful for difficult software engineering problems, but many ever
 - [ ] Natural-language invocation of Ruff and pytest through registered tools.
 - [ ] Local unit test generation for Python code.
 - [ ] Patch preview, isolated validation, and approved application of code changes.
+- [ ] Local codebase index (AST chunking, Ollama embeddings, hybrid BM25 + vector search) and a code search tool.
+- [ ] MCP server tools (stdio) in the tool registry, with an allowlist, argument validation, and approvals.
 
 No API charges are incurred by purely local operations. Local inference still requires computing resources.
 
@@ -54,7 +56,7 @@ The local model can propose structured tool calls. The Python orchestrator valid
 
 | Component | Technology |
 | --- | --- |
-| Application | Python 3.12+, uv |
+| Application | Python 3.15+, uv |
 | Local inference | Ollama |
 | External LLM integration | LiteLLM |
 | CLI | Typer, Rich |
@@ -68,7 +70,7 @@ The MVP targets Python repositories. A 7B or 14B coding model is an initial cand
 
 ## Getting started (planned)
 
-Prerequisites: Python 3.12+, uv, GNU Make, Git, a running Ollama instance with a compatible local model, and Docker for isolated code execution. Gitleaks and external API credentials are required for the corresponding external workflow. Offline features should work without cloud credentials.
+Prerequisites: Python 3.15+, uv, GNU Make, Git, a running Ollama instance with a compatible local model, and Docker for isolated code execution. Gitleaks and external API credentials are required for the corresponding external workflow. Offline features should work without cloud credentials.
 
 Example setup for the planned repository (replace the URL and provider configuration with actual values):
 
@@ -77,11 +79,50 @@ git clone <repository-url>
 cd codalado
 uv sync --group dev
 ollama pull qwen2.5-coder:7b
-cp config.example.yaml config.yaml
 uv run codalado doctor
 ```
 
-Ensure Ollama is running before executing `codalado doctor`. The example local model is subject to validation. The `cp` command assumes a POSIX-compatible shell.
+Ensure Ollama is running before executing `codalado doctor`. The example local model is subject to validation. A `config.example.yaml` template is planned; configuration files are not read yet.
+
+### Ollama on the host for the dev container (Linux)
+
+The dev container does not run Ollama. It reaches the host daemon at `http://host.docker.internal:11434`. `docker-compose.dev.yml` maps that name to the host and sets `OLLAMA_HOST` and `OLLAMA_API_BASE` accordingly. On Linux, Ollama listens on `127.0.0.1` by default, so the container cannot reach it. Bind it to the `docker0` address (`172.17.0.1`, check with `ip -4 addr show docker0`) instead of `0.0.0.0`, so port 11434 is not exposed to external networks.
+
+Create a systemd drop-in for the Ollama service on the host:
+
+```bash
+sudo mkdir -p /etc/systemd/system/ollama.service.d
+sudo tee /etc/systemd/system/ollama.service.d/override.conf >/dev/null <<'EOF'
+[Unit]
+# 172.17.0.1 exists only after Docker has created docker0.
+After=docker.service
+Wants=docker.service
+
+[Service]
+Environment="OLLAMA_HOST=172.17.0.1:11434"
+Restart=on-failure
+EOF
+sudo systemctl daemon-reload
+sudo systemctl restart ollama
+```
+
+Verify on the host:
+
+```bash
+systemctl status ollama --no-pager | head -6   # shows a "Drop-In: .../ollama.service.d" line
+sudo ss -ltnp | grep 11434                     # expect 172.17.0.1:11434, not 127.0.0.1:11434
+```
+
+The host `ollama` CLI no longer finds the daemon on its default address. Add `export OLLAMA_HOST=172.17.0.1:11434` to your shell profile (for example `~/.bashrc`).
+
+The dev container is attached to its own Compose network, not to `docker0`, so its traffic reaches the host through a `br-…` interface. If a host firewall (ufw, firewalld) drops incoming traffic by default, allow port 11434 from the Compose subnet only. Find the subnet with `docker network inspect <project>_default`.
+
+From inside the dev container, check the connection:
+
+```bash
+curl -sS -m 3 http://host.docker.internal:11434/api/version
+uv run codalado doctor
+```
 
 ### Configuration (proposed)
 
@@ -90,7 +131,6 @@ models:
   local:
     provider: ollama
     model: qwen2.5-coder:7b
-    base_url: http://localhost:11434
   external:
     model: ${EXTERNAL_MODEL}
 
@@ -113,7 +153,7 @@ output:
   language: ru
 ```
 
-The amounts are illustrative configurable limits. Credentials should be loaded from environment variables (for example, `OPENAI_API_KEY` for an OpenAI provider), never committed. Environment variable expansion and the exact schema are planned application features.
+The Ollama address is not part of the config: it comes from `OLLAMA_HOST` (default `http://localhost:11434`; the dev container sets it to `http://host.docker.internal:11434`). The amounts are illustrative configurable limits. Credentials should be loaded from environment variables (for example, `OPENAI_API_KEY` for an OpenAI provider), never committed. Environment variable expansion and the exact schema are planned application features.
 
 ## Usage (planned CLI)
 
@@ -125,6 +165,8 @@ Run commands from the target Git repository once Codalado is installed and avail
 | `codalado chat` | Start an interactive local-first chat |
 | `codalado ask "Explain dependency injection"` | Ask a question |
 | `codalado explain src/service.py` | Explain source code locally |
+| `codalado index build` | Build or update the local code index |
+| `codalado search "where is the discount calculated"` | Search the codebase semantically |
 | `codalado git status` | Show repository status |
 | `codalado git diff` | Show repository changes |
 | `codalado git commit-message` | Suggest a commit title from staged changes |
@@ -133,6 +175,7 @@ Run commands from the target Git repository once Codalado is installed and avail
 | `codalado comments add src/service.py` | Generate temporary educational comments |
 | `codalado comments remove src/service.py` | Remove only Codalado educational comments |
 | `codalado generate-tests src/service.py` | Generate and review unit tests |
+| `codalado mcp list` | List configured MCP servers and allowed tools |
 
 Inside the chat, `/usage` displays session statistics and `/exit` ends the session. Code modification requests use a review-and-approval workflow.
 
@@ -177,6 +220,7 @@ The MVP is designed around the following controls:
 - Patch validation in a temporary workspace before writing to the original project.
 - Isolated execution of generated code and tests, without network access or secrets; no automatic host execution if isolation is unavailable.
 - Protection of existing uncommitted changes.
+- MCP servers only from configuration, allowlisted tools, approval of calls, and no secrets in the server environment.
 
 Secret detection is not a guarantee against disclosure. Review outgoing data before approval. The MVP is not intended to be a hardened production security boundary or a fully autonomous coding agent.
 
@@ -186,10 +230,10 @@ Secret detection is not a guarantee against disclosure. Review outgoing data bef
 | --- | --- |
 | 1 | Core, LLM clients, configuration, CLI and interactive chat |
 | 2 | Automatic routing, prompt processing, usage tracking and external request safeguards |
-| 3 | Tool registry, Git, linting, tests, explanations and educational comments |
-| 4 | Safe patches, unit test generation, evaluation, documentation and v0.1.0 release |
+| 3 | Tool registry, codebase indexing and search, Git, linting, tests, explanations and educational comments |
+| 4 | MCP client, safe patches, unit test generation, evaluation, documentation and v0.1.0 release |
 
-Future scope: persistent history, repository indexing, semantic search, IDE integration, local API, MCP tools, virtual learning annotations, and more programming languages.
+Future scope: persistent history, RAG over documentation, IDE integration, local API, Codalado as an MCP server, remote MCP servers, virtual learning annotations, and more programming languages.
 
 ## Testing and evaluation
 
