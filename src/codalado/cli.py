@@ -10,7 +10,7 @@ from rich.table import Table
 
 from codalado import ollama
 
-MIN_PYTHON = (3, 12)
+MIN_PYTHON = (3, 15)
 
 app = typer.Typer(help="Codalado: a local-first AI coding assistant.", no_args_is_help=True)
 console = Console()

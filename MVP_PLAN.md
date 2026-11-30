@@ -31,7 +31,7 @@
 
 ## 2. Технологии
 
-Python 3.12+, uv, Ollama (начальный кандидат — Qwen2.5-Coder 7B/14B, после проверки на доступном оборудовании), LiteLLM, Typer, Rich, Pydantic, YAML, subprocess, Git, tokenize, ast, Ruff, pytest, Docker, Gitleaks, GitHub Actions. Prompt Toolkit и LibCST — опционально, если базовых возможностей недостаточно.
+Python 3.15+, uv, Ollama (начальный кандидат — Qwen2.5-Coder 7B/14B, после проверки на доступном оборудовании), LiteLLM, Typer, Rich, Pydantic, YAML, subprocess, Git, tokenize, ast, Ruff, pytest, Docker, Gitleaks, GitHub Actions. Prompt Toolkit и LibCST — опционально, если базовых возможностей недостаточно.
 
 Для индекса и MCP: модель эмбеддингов в Ollama (кандидаты — `nomic-embed-text`, `all-minilm`; выбор по замерам качества и скорости), NumPy для векторного поиска, BM25 на чистом Python, официальный Python SDK `mcp`. Индекс хранится файлами в `.codalado/index/` (не коммитится), без базы данных.
 
