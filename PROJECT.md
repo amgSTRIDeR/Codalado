@@ -19,7 +19,8 @@ External models never get direct shell or filesystem access.
 
 ## 2. Current status (important)
 
-- The project is in the **planning stage**. There is no application code yet; the repository includes Python project metadata and quality-check tooling.
+- The project is in **early MVP development**. Implemented so far: `codalado doctor` (Python and Ollama checks),
+  the Ollama client (`codalado.ollama`), the LiteLLM boundary (`codalado.llm`) and offline test fixtures.
 - Target version: `v0.1.0` (MVP: 24 working days + 8 reserve days, weekends included, 23.11–24.12.2026;
   release date is fixed, see the dated schedule in `MVP_PLAN.md`).
 - All MVP checklist items are open. **Do not mark an item as done or describe a feature in the README as working
@@ -35,19 +36,22 @@ External models never get direct shell or filesystem access.
 | `MVP_PLAN.md` | Detailed MVP plan (Russian): scope, day-by-day plan, acceptance criteria, metrics, demo |
 | `PROJECT.md` | This file — instructions for agents |
 | `AGENTS.md` | Global agent rules (mounted from outside, read-only) |
-| `pyproject.toml`, `Makefile`, `tests/` | Python project metadata and local quality checks |
+| `src/codalado/` | Application code |
+| `pyproject.toml`, `uv.lock`, `Makefile`, `tests/` | Python project metadata, locked dependencies and local quality checks |
 | `.claude/settings.json`, `.github/hooks/rtk-rewrite.json` | RTK hooks for Claude Code and Copilot |
 | `Dockerfile.dev`, `docker-compose.dev.yml`, `.devcontainer/` | Dev environment |
+| `.vscode/settings.json` | VS Code settings (Copilot terminal auto-approve rules) |
 
 If documents disagree, the order of precedence is: the owner's decision in chat → `MVP_PLAN.md` (MVP scope and criteria) →
 `PROJECT_PLAN.md` → `README.md`. If you find a contradiction, report it instead of silently fixing it.
 
 ## 3. Tech stack
 
-- **Python 3.12+**, dependency manager **uv** (`uv sync`, `uv run …`), project config in `pyproject.toml`.
+- **Python 3.15+**, dependency manager **uv** (`uv sync`, `uv run …`), project config in `pyproject.toml`.
 - **CLI:** Typer + Rich. Prompt Toolkit is optional, only if the basics are not enough.
-- **Config and schemas:** YAML + Pydantic (`config.example.yaml` is committed; `config.yaml` is local and never committed).
-- **LLMs:** Ollama (candidate: `qwen2.5-coder:7b`/`14b`, not final), LiteLLM for external providers.
+- **Config and schemas:** YAML + Pydantic (`config.example.yaml` will be the committed template — not created yet; `config.yaml` is local and never committed).
+- **LLMs:** Ollama via the official `ollama` Python client (candidate: `qwen2.5-coder:7b`/`14b`, not final);
+  LiteLLM for external providers only — local-model traffic never goes through LiteLLM.
 - **Code processing:** `tokenize`, `ast` (LibCST optional).
 - **Code index:** AST chunking, embeddings via Ollama `/api/embed` (model candidates: `nomic-embed-text`, `all-minilm`),
   NumPy for vector search, pure-Python BM25; stored as files in `.codalado/index/` (never committed).
@@ -81,8 +85,8 @@ User/CLI → Orchestrator → Task Router ─┬─ Skill Engine (deterministic 
 | Security | Path restrictions, secret scanning, approvals, execution isolation |
 | Usage Tracker | Pre-request token/cost estimation, actual usage after the request |
 
-Suggested layout (to be confirmed when development starts): `src/codalado/<module>/`, tests in `tests/`,
-CLI entry point `codalado` declared in `pyproject.toml`.
+Current layout: flat modules in `src/codalado/` (`cli.py`, `ollama.py`, `llm.py`), tests in `tests/`, CLI entry point
+`codalado` declared in `pyproject.toml`. Splitting into `src/codalado/<module>/` packages is still only a suggestion.
 
 ## 5. Planned CLI
 
@@ -154,8 +158,7 @@ make test                 # pytest only
 
 ## 8. Git and workflow
 
-- Default branch is `main` (remote: `github.com/amgSTRIDeR/Codalado`). Work happens in separate branches
-  (currently `hw-1`). Do not commit directly to `main`; do not push unless asked.
+- Remote: `github.com/amgSTRIDeR/Codalado`. Do not push unless asked.
 - Commit messages follow **Conventional Commits** in English: `feat:`, `fix:`, `docs:`, `test:`, `refactor:`,
   `chore:`, `ci:`; scope by module, e.g. `feat(router): add task classification`.
 - Small, focused commits. Do not mix refactoring with new functionality.
@@ -164,17 +167,27 @@ make test                 # pytest only
 
 ## 9. Dev environment
 
-- `docker-compose.dev.yml` starts the `app-dev` service (image `python:3.12-slim-bookworm` with Git, GNU Make,
+- `docker-compose.dev.yml` starts the `app-dev` service (image `python:3.15-slim-bookworm` with Git, GNU Make,
   OpenSSH, curl, RTK and uv); the project is mounted at `/app`, the venv lives in `/opt/venv`. The container runs
   `sleep infinity`; work is done through the devcontainer (VS Code / PyCharm).
+- The only project environment is `/opt/venv` (`UV_PROJECT_ENVIRONMENT` in `Dockerfile.dev`, first on `PATH`).
+  Do not create or activate `/app/.venv`: it lives on the mounted project, survives rebuilds and shadows
+  `/opt/venv` with stale packages. `devcontainer.json` pins VS Code to `/opt/venv/bin/python`; in PyCharm set the
+  interpreter to `/opt/venv/bin/python` manually (`.idea/` is not committed).
 - Claude Code CLI is installed in the image (`claude`). Its config/login is stored in `CLAUDE_CONFIG_DIR=/root/.claude`
   on the `claude_config` named volume, so it survives rebuilds. First run: `claude` and log in via the printed URL.
 - `postCreateCommand` installs project and development dependencies with `uv sync --group dev` and, if a `skills/`
   directory exists, symlinks it to `~/.copilot/skills`.
+- Ollama is not started in the container. `docker-compose.dev.yml` maps `host.docker.internal` to the host
+  (`extra_hosts: host-gateway`) and sets `OLLAMA_HOST` (used by Codalado) and `OLLAMA_API_BASE` (used by LiteLLM)
+  to `http://host.docker.internal:11434`. On a Linux host, Ollama listens on `127.0.0.1` by default and is
+  unreachable from the container. Bind it to the `docker0` address instead of `0.0.0.0`, so port 11434 stays closed
+  to external networks: in `systemctl edit ollama` set `Environment="OLLAMA_HOST=172.17.0.1:11434"`, add
+  `After=docker.service` / `Wants=docker.service` (the address exists only once Docker is up) and
+  `Restart=on-failure`. The host `ollama` CLI then needs `OLLAMA_HOST=172.17.0.1:11434` in the shell too
+  (step-by-step commands: README, "Ollama on the host for the dev container").
 - **Known mismatches (fix only after agreeing with the owner):**
   - ports 5000/8000 are forwarded although the MVP has no web server;
-  - Ollama is not started in the container: access to the host Ollama must be configured separately
-    (e.g. `base_url` pointing to `host.docker.internal:11434`);
   - there is no Docker inside the dev container (and the Docker socket must not be mounted into the execution sandbox).
 
 ## 10. RTK (token-saving shell proxy)
