@@ -3,7 +3,6 @@
 import sys
 from dataclasses import dataclass
 
-import httpx
 import typer
 from rich.console import Console
 from rich.table import Table
@@ -39,8 +38,8 @@ def check_ollama() -> CheckResult:
     url = ollama.base_url()
     try:
         models = ollama.list_models()
-    except httpx.HTTPError as exc:
-        return CheckResult("Ollama", False, f"not reachable at {url}: {exc.__class__.__name__}")
+    except ollama.OllamaError as exc:
+        return CheckResult("Ollama", False, f"not reachable at {url}: {exc}")
     if not models:
         return CheckResult("Ollama", False, f"running at {url}, but no models pulled")
     return CheckResult("Ollama", True, f"{url}, models: {', '.join(models)}")

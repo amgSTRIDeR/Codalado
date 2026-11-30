@@ -7,7 +7,8 @@ runner = CliRunner()
 
 
 def test_doctor_passes_when_ollama_has_models(ollama_api) -> None:
-    ollama_api.get("/api/tags").respond(json={"models": [{"name": "qwen2.5-coder:7b"}]})
+    model = {"name": "qwen2.5-coder:7b", "model": "qwen2.5-coder:7b"}
+    ollama_api.get("/api/tags").respond(json={"models": [model]})
 
     result = runner.invoke(app, ["doctor"])
 
