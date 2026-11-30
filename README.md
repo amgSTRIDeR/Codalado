@@ -26,6 +26,8 @@ Cloud LLMs are useful for difficult software engineering problems, but many ever
 - [ ] Natural-language invocation of Ruff and pytest through registered tools.
 - [ ] Local unit test generation for Python code.
 - [ ] Patch preview, isolated validation, and approved application of code changes.
+- [ ] Local codebase index (AST chunking, Ollama embeddings, hybrid BM25 + vector search) and a code search tool.
+- [ ] MCP server tools (stdio) in the tool registry, with an allowlist, argument validation, and approvals.
 
 No API charges are incurred by purely local operations. Local inference still requires computing resources.
 
@@ -125,6 +127,8 @@ Run commands from the target Git repository once Codalado is installed and avail
 | `codalado chat` | Start an interactive local-first chat |
 | `codalado ask "Explain dependency injection"` | Ask a question |
 | `codalado explain src/service.py` | Explain source code locally |
+| `codalado index build` | Build or update the local code index |
+| `codalado search "where is the discount calculated"` | Search the codebase semantically |
 | `codalado git status` | Show repository status |
 | `codalado git diff` | Show repository changes |
 | `codalado git commit-message` | Suggest a commit title from staged changes |
@@ -133,6 +137,7 @@ Run commands from the target Git repository once Codalado is installed and avail
 | `codalado comments add src/service.py` | Generate temporary educational comments |
 | `codalado comments remove src/service.py` | Remove only Codalado educational comments |
 | `codalado generate-tests src/service.py` | Generate and review unit tests |
+| `codalado mcp list` | List configured MCP servers and allowed tools |
 
 Inside the chat, `/usage` displays session statistics and `/exit` ends the session. Code modification requests use a review-and-approval workflow.
 
@@ -177,6 +182,7 @@ The MVP is designed around the following controls:
 - Patch validation in a temporary workspace before writing to the original project.
 - Isolated execution of generated code and tests, without network access or secrets; no automatic host execution if isolation is unavailable.
 - Protection of existing uncommitted changes.
+- MCP servers only from configuration, allowlisted tools, approval of calls, and no secrets in the server environment.
 
 Secret detection is not a guarantee against disclosure. Review outgoing data before approval. The MVP is not intended to be a hardened production security boundary or a fully autonomous coding agent.
 
@@ -186,10 +192,10 @@ Secret detection is not a guarantee against disclosure. Review outgoing data bef
 | --- | --- |
 | 1 | Core, LLM clients, configuration, CLI and interactive chat |
 | 2 | Automatic routing, prompt processing, usage tracking and external request safeguards |
-| 3 | Tool registry, Git, linting, tests, explanations and educational comments |
-| 4 | Safe patches, unit test generation, evaluation, documentation and v0.1.0 release |
+| 3 | Tool registry, codebase indexing and search, Git, linting, tests, explanations and educational comments |
+| 4 | MCP client, safe patches, unit test generation, evaluation, documentation and v0.1.0 release |
 
-Future scope: persistent history, repository indexing, semantic search, IDE integration, local API, MCP tools, virtual learning annotations, and more programming languages.
+Future scope: persistent history, RAG over documentation, IDE integration, local API, Codalado as an MCP server, remote MCP servers, virtual learning annotations, and more programming languages.
 
 ## Testing and evaluation
 

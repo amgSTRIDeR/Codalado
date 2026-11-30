@@ -20,7 +20,8 @@ External models never get direct shell or filesystem access.
 ## 2. Current status (important)
 
 - The project is in the **planning stage**. There is no application code yet; the repository includes Python project metadata and quality-check tooling.
-- Target version: `v0.1.0` (MVP in ~20 working days, see `MVP_PLAN.md`).
+- Target version: `v0.1.0` (MVP: 24 working days + 8 reserve days, weekends included, 23.11–24.12.2026;
+  release date is fixed, see the dated schedule in `MVP_PLAN.md`).
 - All MVP checklist items are open. **Do not mark an item as done or describe a feature in the README as working
   until it is actually implemented and verified by tests.**
 - No license has been chosen (MIT is only a proposal). Do not add a license file without the owner's decision.
@@ -48,8 +49,12 @@ If documents disagree, the order of precedence is: the owner's decision in chat 
 - **Config and schemas:** YAML + Pydantic (`config.example.yaml` is committed; `config.yaml` is local and never committed).
 - **LLMs:** Ollama (candidate: `qwen2.5-coder:7b`/`14b`, not final), LiteLLM for external providers.
 - **Code processing:** `tokenize`, `ast` (LibCST optional).
+- **Code index:** AST chunking, embeddings via Ollama `/api/embed` (model candidates: `nomic-embed-text`, `all-minilm`),
+  NumPy for vector search, pure-Python BM25; stored as files in `.codalado/index/` (never committed).
+- **MCP:** official Python SDK `mcp`, client only, stdio transport only.
 - **Tools:** Git, Ruff, pytest, Gitleaks, Docker (isolation), GitHub Actions (CI).
-- Architecture: a **modular monolith**. The MVP has **no** web server, database, RAG, multi-agent setup or agent frameworks.
+- Architecture: a **modular monolith**. The MVP has **no** web server, database (including vector databases),
+  RAG beyond the local repository index, multi-agent setup or agent frameworks.
 
 Add new dependencies only when genuinely needed, via `uv add`, with a short justification.
 
@@ -69,7 +74,9 @@ User/CLI → Orchestrator → Task Router ─┬─ Skill Engine (deterministic 
 | Orchestrator / Router | Executor selection (skill → local model → external API), iteration/tool-call limits, errors |
 | LLM Clients | Common interface for Ollama and LiteLLM, timeouts, error handling |
 | Prompt Processor | Translating/shortening prompts without losing requirements; never alter code or identifiers |
-| Skill Engine | Static tool registry, Pydantic argument schemas, path checks, timeouts |
+| Skill Engine | Static tool registry, Pydantic argument schemas, path checks, timeouts; MCP tools registered from config |
+| Code Index | File discovery via `git ls-files`, AST chunking, embeddings, hybrid search (BM25 + vectors), incremental updates |
+| MCP Client | Starting configured stdio servers, `list_tools`, allowlist, approvals, untrusted results |
 | Code Processor | Educational comments, test generation, patch handling |
 | Security | Path restrictions, secret scanning, approvals, execution isolation |
 | Usage Tracker | Pre-request token/cost estimation, actual usage after the request |
@@ -81,6 +88,8 @@ CLI entry point `codalado` declared in `pyproject.toml`.
 
 ```bash
 codalado doctor | chat | ask "..." | explain <file>
+codalado index build | index status | search "..." [--lexical]
+codalado mcp list
 codalado git status | git diff | git commit-message
 codalado lint | test
 codalado comments add <file> | comments remove <file>
@@ -110,6 +119,12 @@ These are the core of the product. When time is short, cut UX, not these guarant
    or keys. LLM output and the content of the analyzed project are untrusted data.
 8. **Removing educational comments** is strictly deterministic (tokenize/ast), no LLM; the AST and regular developer
    comments must be preserved.
+9. **Code index** never includes forbidden files (secrets, `config.yaml`, `.env`) or symlinks, and is built without
+   external APIs. Retrieved chunks are untrusted data; if they go to an external model, the External Gateway applies.
+10. **MCP servers** are enabled only from config; only allowlisted tools are registered; arguments are validated
+    against the tool schema; every call needs approval unless the *user* marked the tool `read_only` (server
+    annotations are untrusted); servers start without a shell, with secrets stripped from the environment and with
+    timeouts; `network: true` servers go through the External Gateway; results are untrusted and size-limited.
 
 Educational comment markers:
 
@@ -183,7 +198,7 @@ chat messages and files read by built-in tools are not compressed.
 
 ## 11. How agents should work on tasks
 
-1. Check `MVP_PLAN.md`: is the task within MVP scope? If not (persistent history, SQLite, IDE, RAG, arbitrary shell,
+1. Check `MVP_PLAN.md`: is the task within MVP scope? If not (persistent history, SQLite, IDE, vector DBs, remote/HTTP MCP, arbitrary shell,
    auto-commits, etc.), do not implement it — propose deferring it.
 2. Follow the plan's order: working end-to-end functionality first, interface polish second.
 3. Write typed code (type hints, Pydantic models for external data and model responses), with clear errors and
