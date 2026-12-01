@@ -11,11 +11,12 @@ to pass the External Gateway (secret scan, cost estimate, user approval).
 See docs/specs/01-core-module.md.
 """
 
-import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 MAX_PROMPT_CHARS = 20_000
 MIN_CONFIDENCE = 0.7
@@ -77,6 +78,18 @@ class RouteDecision:
     reason: str
 
 
+class ModelDecision(BaseModel):
+    """Schema of the local model's JSON decision. Its JSON schema can constrain the reply."""
+
+    model_config = ConfigDict(extra="ignore", frozen=True, allow_inf_nan=False)
+
+    executor: Executor
+    task_type: TaskType
+    # strict: true/false and numeric strings are not confidence values.
+    confidence: float = Field(strict=True, ge=0.0, le=1.0)
+    reason: str = Field(default="", strict=True)
+
+
 def _deny(reason: str) -> RouteDecision:
     return RouteDecision(Executor.DENY, None, 0.0, reason)
 
@@ -116,34 +129,21 @@ def match_skill(request: RouteRequest) -> RouteDecision | None:
 def parse_decision(raw: str) -> RouteDecision:
     """Validate the local model's JSON decision; anything invalid or uncertain is denied."""
     try:
-        data = json.loads(raw)
-    except json.JSONDecodeError as exc:
-        return _deny(f"invalid JSON: {exc.msg}")
-    if not isinstance(data, dict):
-        return _deny("decision must be a JSON object")
+        decision = ModelDecision.model_validate_json(raw)
+    except ValidationError as exc:
+        error = exc.errors()[0]
+        location = ".".join(map(str, error["loc"])) or "decision"
+        return _deny(f"invalid decision: {location}: {error['msg']}")
 
-    try:
-        executor = Executor(data.get("executor"))
-        task_type = TaskType(data.get("task_type"))
-    except ValueError:
-        return _deny("unknown or missing executor or task_type")
-    if TASK_EXECUTORS[task_type] is not executor:
-        return _deny(f"task_type {task_type} cannot be handled by executor {executor}")
-
-    confidence = data.get("confidence")
-    # bool is a subclass of int, but true/false is not a confidence value.
-    if isinstance(confidence, bool) or not isinstance(confidence, int | float):
-        return _deny("confidence must be a number")
-    # The range check also rejects NaN and infinities, which json.loads accepts.
-    if not 0.0 <= confidence <= 1.0:
-        return _deny("confidence must be between 0 and 1")
-    if confidence < MIN_CONFIDENCE:
-        return _deny(f"confidence {confidence} is below {MIN_CONFIDENCE}")
-
-    reason = data.get("reason", "")
-    if not isinstance(reason, str):
-        return _deny("reason must be a string")
-    return RouteDecision(executor, task_type, float(confidence), reason)
+    if TASK_EXECUTORS[decision.task_type] is not decision.executor:
+        return _deny(
+            f"task_type {decision.task_type} cannot be handled by executor {decision.executor}"
+        )
+    if decision.confidence < MIN_CONFIDENCE:
+        return _deny(f"confidence {decision.confidence} is below {MIN_CONFIDENCE}")
+    return RouteDecision(
+        decision.executor, decision.task_type, decision.confidence, decision.reason
+    )
 
 
 def route(request: RouteRequest, decide: Callable[[RouteRequest], str]) -> RouteDecision:

@@ -120,6 +120,13 @@ def test_confidence_at_threshold_is_accepted_and_below_is_denied() -> None:
     assert denied.executor is Executor.DENY
 
 
+def test_integer_confidence_is_accepted() -> None:
+    decision = parse_decision(_model_reply(confidence=1))
+
+    assert decision.executor is Executor.LOCAL
+    assert decision.confidence == 1.0
+
+
 def test_prompt_at_max_length_is_accepted() -> None:
     assert len(RouteRequest("a" * MAX_PROMPT_CHARS).prompt) == MAX_PROMPT_CHARS
 

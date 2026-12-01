@@ -82,7 +82,7 @@ the router does not pick one. It asks the local model, which can plan several to
 
 ## Constraints
 
-- Standard library only (`dataclasses`, `enum`, `json`, `re`). No new dependencies, no Pydantic.
+- Standard library and Pydantic (already a project dependency) only. No new dependencies.
 - No imports of `codalado.ollama`, `codalado.llm` or `litellm`. The model is injected as
   `decide`, so tests need no network, Ollama or API keys.
 - No I/O, subprocesses or global state. The functions are pure apart from calling `decide`.
