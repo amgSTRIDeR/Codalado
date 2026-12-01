@@ -20,7 +20,10 @@ External models never get direct shell or filesystem access.
 ## 2. Current status (important)
 
 - The project is in **early MVP development**. Implemented so far: `codalado doctor` (Python and Ollama checks),
-  the Ollama client (`codalado.ollama`), the LiteLLM boundary (`codalado.llm`) and offline test fixtures.
+  the Ollama client (`codalado.ollama`: model list, non-streaming chat with native tool calls, timeouts and
+  error mapping), the LiteLLM boundary (`codalado.llm`) and offline test fixtures.
+- Tool calling check (01.12.2026): `qwen3:8b` returned a native `tool_calls` entry in a single run of
+  `tests/test_ollama_real.py`. Reliability across many prompts has not been measured yet.
 - Target version: `v0.1.0` (MVP: 24 working days + 8 reserve days, weekends included, 23.11–24.12.2026;
   release date is fixed, see the dated schedule in `MVP_PLAN.md`).
 - All MVP checklist items are open. **Do not mark an item as done or describe a feature in the README as working
@@ -52,6 +55,17 @@ If documents disagree, the order of precedence is: the owner's decision in chat 
 - **Config and schemas:** YAML + Pydantic (`config.example.yaml` will be the committed template — not created yet; `config.yaml` is local and never committed).
 - **LLMs:** Ollama via the official `ollama` Python client (current model: `qwen3:8b`, not final);
   LiteLLM for external providers only — local-model traffic never goes through LiteLLM.
+  The code is not tied to a model: `ollama.chat()` takes the model name as an argument (it will come from
+  `models.local.model` in the config). A replacement local model must meet these requirements:
+  - **native Ollama tool calling** — calls arrive in the `tool_calls` field; JSON written into `content` is not
+    parsed and is not treated as a tool call (deny by default);
+  - **tool selection and instruction following** good enough for the benchmark (routing accuracy, share of
+    tasks solved locally); results are per model, not per code version;
+  - **context size and speed** enough for retrieved code chunks and for answers within the chat timeout
+    (`DEFAULT_CHAT_TIMEOUT_S`, 120 s) on the available hardware;
+  - prompts are tuned on the current model, so re-check them after a switch.
+
+  Before switching, run `tests/test_ollama_real.py` with `CODALADO_TEST_MODEL=<model>`, and later the benchmark.
 - **Code processing:** `tokenize`, `ast` (LibCST optional).
 - **Code index:** AST chunking, embeddings via Ollama `/api/embed` (model candidates: `nomic-embed-text`, `all-minilm`),
   NumPy for vector search, pure-Python BM25; stored as files in `.codalado/index/` (never committed).

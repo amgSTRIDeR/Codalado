@@ -8,6 +8,10 @@ The ``ollama`` client is built on httpx, so tests mock it with respx
 """
 
 import os
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass
+from typing import Any
 
 import httpx
 import ollama
@@ -15,10 +19,25 @@ import ollama
 DEFAULT_OLLAMA_URL = "http://localhost:11434"
 DEFAULT_OLLAMA_PORT = 11434
 DEFAULT_TIMEOUT_S = 3.0
+# Generation on a local ~8B model, including a cold model load, takes far
+# longer than a metadata request such as ``list_models``.
+DEFAULT_CHAT_TIMEOUT_S = 120.0
 
 
 class OllamaError(Exception):
     """Ollama is unreachable or answered with an error."""
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    name: str
+    arguments: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class ChatReply:
+    content: str
+    tool_calls: list[ToolCall]
 
 
 def base_url() -> str:
@@ -36,13 +55,41 @@ def base_url() -> str:
     return str(url).rstrip("/")
 
 
-def list_models(timeout: float = DEFAULT_TIMEOUT_S) -> list[str]:
-    """Return names of locally pulled models. Raises ``OllamaError`` on failure."""
+@contextmanager
+def _client(timeout: float) -> Iterator[ollama.Client]:
     try:
         with ollama.Client(host=base_url(), timeout=timeout) as client:
-            response = client.list()
+            yield client
     # The client maps connection failures to ConnectionError and HTTP error
     # statuses to ResponseError; timeouts surface as httpx errors.
     except (ConnectionError, ollama.ResponseError, httpx.HTTPError) as exc:
         raise OllamaError(f"{exc.__class__.__name__}: {exc}") from exc
+
+
+def list_models(timeout: float = DEFAULT_TIMEOUT_S) -> list[str]:
+    """Return names of locally pulled models. Raises ``OllamaError`` on failure."""
+    with _client(timeout) as client:
+        response = client.list()
     return [model.model for model in response.models if model.model]
+
+
+def chat(
+    model: str,
+    messages: Sequence[Mapping[str, Any]],
+    tools: Sequence[Mapping[str, Any]] | None = None,
+    timeout: float = DEFAULT_CHAT_TIMEOUT_S,
+) -> ChatReply:
+    """Send a non-streaming chat request. Raises ``OllamaError`` on failure.
+
+    ``tools`` are JSON-schema tool definitions in Ollama's format. Only
+    native tool calls (the ``tool_calls`` field) are parsed; a model that
+    writes a call as JSON inside ``content`` is not treated as calling a tool.
+    """
+    with _client(timeout) as client:
+        response = client.chat(model=model, messages=messages, tools=tools)
+    message = response.message
+    tool_calls = [
+        ToolCall(name=call.function.name, arguments=dict(call.function.arguments))
+        for call in message.tool_calls or []
+    ]
+    return ChatReply(content=message.content or "", tool_calls=tool_calls)

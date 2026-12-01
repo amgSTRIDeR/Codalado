@@ -25,6 +25,8 @@ import respx
 os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
 
 TEST_OLLAMA_URL = "http://ollama.test:11434"
+# Captured before ``_isolate_environment`` overrides it, for ``real_ollama``.
+_REAL_OLLAMA_HOST = os.environ.get("OLLAMA_HOST")
 
 _SECRET_ENV_SUFFIXES = ("_API_KEY", "_API_BASE", "_TOKEN")
 _SECRET_ENV_NAMES = {"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AZURE_API_VERSION"}
@@ -36,6 +38,15 @@ def _isolate_environment(monkeypatch: pytest.MonkeyPatch) -> None:
         if name in _SECRET_ENV_NAMES or name.endswith(_SECRET_ENV_SUFFIXES):
             monkeypatch.delenv(name)
     monkeypatch.setenv("OLLAMA_HOST", TEST_OLLAMA_URL)
+
+
+@pytest.fixture
+def real_ollama(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Restore the developer's ``OLLAMA_HOST`` for ``real_llm`` tests."""
+    if _REAL_OLLAMA_HOST is None:
+        monkeypatch.delenv("OLLAMA_HOST")
+    else:
+        monkeypatch.setenv("OLLAMA_HOST", _REAL_OLLAMA_HOST)
 
 
 @pytest.fixture
