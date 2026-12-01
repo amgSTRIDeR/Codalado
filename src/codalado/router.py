@@ -129,16 +129,26 @@ _RUN_OR_SHOW = r"\b(?:запусти|прогони|проверь|покажи|
 _RUN = r"\b(?:запусти\w*|прогони\w*|run)\b" + _SAME_SENTENCE
 
 
+def _rule(verbs: str, tool: str, bare_command: str) -> re.Pattern[str]:
+    """A verb followed by the tool, or a prompt that is just the bare command.
+
+    A bare command typed as in a terminal ("git status", "pytest") is unambiguous;
+    with arguments or punctuation ("pytest -k x", "pytest?") it goes to the model.
+    """
+    return re.compile(rf"{verbs}(?:{tool})|\A\s*(?:{bare_command})\s*\Z", re.IGNORECASE)
+
+
 _SKILL_RULES: tuple[tuple[TaskType, re.Pattern[str]], ...] = (
     (
         TaskType.GIT,
-        re.compile(
-            _RUN_OR_SHOW + r"(?:\bgit\s+(?:status|diff)\b|\bстатус\w*\s+репозитор)",
-            re.IGNORECASE,
+        _rule(
+            _RUN_OR_SHOW,
+            r"\bgit\s+(?:status|diff)\b|\bстатус\w*\s+репозитор",
+            r"git\s+(?:status|diff)",
         ),
     ),
-    (TaskType.LINT, re.compile(_RUN_OR_SHOW + r"(?:\bruff\b|\blint|\bлинт)", re.IGNORECASE)),
-    (TaskType.TEST, re.compile(_RUN + r"(?:\bpytest\b|\btests?\b|\bтест)", re.IGNORECASE)),
+    (TaskType.LINT, _rule(_RUN_OR_SHOW, r"\bruff\b|\blint|\bлинт", r"ruff(?:\s+check)?")),
+    (TaskType.TEST, _rule(_RUN, r"\bpytest\b|\btests?\b|\bтест", r"pytest")),
 )
 
 

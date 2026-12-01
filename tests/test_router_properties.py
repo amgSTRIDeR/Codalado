@@ -7,13 +7,14 @@ Two invariants, checked through the public API only:
    spec allows it, otherwise it is denied.
 2. Skill rules run a tool only on an explicit run/show request: a verb followed by
    the tool in the same sentence, at most ``_MAX_GAP`` characters later, routes to
-   that skill, and a prompt without such a verb never routes to a skill.
+   that skill, and so does a prompt that is just a bare command ("git status");
+   any other prompt without such a verb never routes to a skill.
 """
 
 import json
 import math
 
-from hypothesis import given
+from hypothesis import assume, given
 from hypothesis import strategies as st
 
 from codalado.router import (
@@ -190,6 +191,40 @@ def test_run_verb_before_tool_routes_to_that_skill_within_the_gap(
     assert decision.task_type is task
 
 
+# A prompt that is exactly one of these commands, typed as in a terminal, is unambiguous.
+_BARE_COMMANDS: dict[TaskType, list[str]] = {
+    TaskType.GIT: ["git status", "git diff"],
+    TaskType.LINT: ["ruff", "ruff check"],
+    TaskType.TEST: ["pytest"],
+}
+_BARE_PROMPTS = {command for commands in _BARE_COMMANDS.values() for command in commands}
+
+# Includes U+00A0 and U+2003: Unicode spaces that str.strip() and regex \s also accept.
+_spaces = st.text(st.sampled_from(" \t\n\u00a0\u2003"), max_size=3)
+
+
+@given(
+    task=st.sampled_from(list(_BARE_COMMANDS)),
+    data=st.data(),
+    case=st.sampled_from([str.lower, str.upper, str.title, str.swapcase]),
+    before=_spaces,
+    after=_spaces,
+    separator=_spaces.map(lambda extra: " " + extra),
+)
+def test_bare_command_routes_to_its_skill(
+    task: TaskType, data: st.DataObject, case, before: str, after: str, separator: str
+) -> None:
+    command = data.draw(st.sampled_from(_BARE_COMMANDS[task]), label="command")
+    prompt = before + case(command).replace(" ", separator) + after
+
+    decision = match_skill(RouteRequest(prompt))
+
+    assert decision is not None, repr(prompt)
+    _assert_well_formed(decision)
+    assert decision.executor is Executor.SKILL
+    assert decision.task_type is task
+
+
 _tool_names = [tool for tools in _TOOLS.values() for tool in tools]
 
 
@@ -204,5 +239,6 @@ def test_prompt_without_run_verb_never_routes_to_skill(
     words: list[str], question: bool, upper: bool
 ) -> None:
     prompt = _case(" ".join(words) + ("?" if question else ""), upper)
+    assume(prompt.lower() not in _BARE_PROMPTS)
 
     assert match_skill(RouteRequest(prompt)) is None, prompt

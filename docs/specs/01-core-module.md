@@ -101,7 +101,11 @@ the router does not pick one. It asks the local model, which can plan several to
    characters before it, so questions such as "что делает git diff?" go to the local model.
    Running tests executes project code, so `test` needs a verb that means *run* (`запусти…`,
    `прогони…`, `run`) before `pytest`, `test(s)` or `тест…` under the same conditions:
-   "pytest", "что такое pytest?", "покажи тесты" and "напиши тесты на pytest" go to the model.
+   "что такое pytest?", "покажи тесты" and "напиши тесты на pytest" go to the model.
+   A prompt that is just a bare command, typed as in a terminal (`git status`, `git diff`,
+   `ruff`, `ruff check`, `pytest`; any case, surrounding whitespace), is unambiguous and routes
+   to its skill without the model. With arguments or punctuation ("pytest -k x", "pytest?") it
+   goes to the model.
 3. Model decision validation: `ModelDecision` (Pydantic) and `parse_decision()` with
    deny-by-default; external `tier` with the default fallback.
 4. Entry point `route()`, the local model adapter `make_local_decide()` and tests: positive
@@ -109,8 +113,8 @@ the router does not pick one. It asks the local model, which can plan several to
 5. Property-based tests (Hypothesis, at least 200 examples each, part of `make check`):
    - deny by default: any reply yields a well-formed decision, and a reply is accepted exactly
      when the rules above allow it;
-   - skill rules: a run verb before the tool within the gap routes to that skill, a longer gap
-     or a prompt without a run verb never does.
+   - skill rules: a run verb before the tool within the gap, or a bare command, routes to that
+     skill; a longer gap or any other prompt without a run verb never does.
 
 ## Constraints
 

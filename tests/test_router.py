@@ -134,8 +134,34 @@ def test_run_verb_before_any_test_wording_runs_tests(prompt: str) -> None:
 
 
 @pytest.mark.parametrize(
+    ("prompt", "task_type"),
+    [
+        ("pytest", TaskType.TEST),
+        ("  PyTest \n", TaskType.TEST),
+        ("git status", TaskType.GIT),
+        ("git   diff", TaskType.GIT),
+        ("ruff", TaskType.LINT),
+        ("ruff check", TaskType.LINT),
+    ],
+)
+def test_bare_command_is_routed_without_model(prompt: str, task_type: TaskType) -> None:
+    decision = route(RouteRequest(prompt), _must_not_call)
+
+    assert decision.executor is Executor.SKILL
+    assert decision.task_type is task_type
+
+
+@pytest.mark.parametrize(
     "prompt",
-    ["pytest", "что такое pytest?", "напиши тесты на pytest", "покажи тесты для cart.py"],
+    [
+        "pytest?",
+        "pytest -k cart",
+        "git status --short",
+        "ruff.",
+        "что такое pytest?",
+        "напиши тесты на pytest",
+        "покажи тесты для cart.py",
+    ],
 )
 def test_test_mention_without_run_verb_defers_to_model(prompt: str) -> None:
     calls: list[RouteRequest] = []
