@@ -1,0 +1,159 @@
+"""Tests for the Task Router (docs/specs/01-core-module.md)."""
+
+import json
+
+import pytest
+
+from codalado.router import (
+    MAX_PROMPT_CHARS,
+    MIN_CONFIDENCE,
+    Executor,
+    InvalidRouteRequestError,
+    RouteRequest,
+    TaskType,
+    parse_decision,
+    route,
+)
+
+
+def _must_not_call(_request: RouteRequest) -> str:
+    raise AssertionError("the local model must not be called")
+
+
+def _model_reply(**fields: object) -> str:
+    decision = {"executor": "local", "task_type": "chat", "confidence": 0.9, "reason": "chat"}
+    decision.update(fields)
+    return json.dumps(decision)
+
+
+# --- positive scenarios ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("prompt", "task_type"),
+    [
+        ("покажи git status", TaskType.GIT),
+        ("Show me the GIT DIFF please", TaskType.GIT),
+        ("проверь код линтером", TaskType.LINT),
+        ("run ruff on src", TaskType.LINT),
+        ("запусти тесты", TaskType.TEST),
+        ("run the tests", TaskType.TEST),
+    ],
+)
+def test_single_skill_request_is_routed_without_model(prompt: str, task_type: TaskType) -> None:
+    decision = route(RouteRequest(prompt), _must_not_call)
+
+    assert decision.executor is Executor.SKILL
+    assert decision.task_type is task_type
+    assert decision.confidence == 1.0
+
+
+def test_model_decision_is_used_when_no_rule_matches() -> None:
+    calls: list[RouteRequest] = []
+
+    def decide(request: RouteRequest) -> str:
+        calls.append(request)
+        return _model_reply(executor="external", task_type="complex", confidence=0.95)
+
+    request = RouteRequest("Спроектируй миграцию монолита на микросервисы")
+    decision = route(request, decide)
+
+    assert calls == [request]
+    assert decision.executor is Executor.EXTERNAL
+    assert decision.task_type is TaskType.COMPLEX
+    assert decision.confidence == 0.95
+
+
+# --- boundary cases -------------------------------------------------------------------
+
+
+def test_several_matching_skills_defer_to_model() -> None:
+    calls: list[RouteRequest] = []
+
+    def decide(request: RouteRequest) -> str:
+        calls.append(request)
+        return _model_reply()
+
+    route(RouteRequest("Проверь проект линтером и запусти тесты"), decide)
+
+    assert len(calls) == 1
+
+
+def test_test_generation_is_not_a_test_run_skill() -> None:
+    decision = route(
+        RouteRequest("напиши тесты для cart.py"),
+        lambda _request: _model_reply(task_type="explain"),
+    )
+
+    assert decision.executor is Executor.LOCAL
+
+
+def test_confidence_at_threshold_is_accepted_and_below_is_denied() -> None:
+    accepted = parse_decision(_model_reply(confidence=MIN_CONFIDENCE))
+    denied = parse_decision(_model_reply(confidence=MIN_CONFIDENCE - 0.01))
+
+    assert accepted.executor is Executor.LOCAL
+    assert denied.executor is Executor.DENY
+
+
+def test_prompt_at_max_length_is_accepted() -> None:
+    assert len(RouteRequest("a" * MAX_PROMPT_CHARS).prompt) == MAX_PROMPT_CHARS
+
+
+# --- invalid input --------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "prompt",
+    ["", "   \n\t", "a" * (MAX_PROMPT_CHARS + 1), None, 42],
+    ids=["empty", "whitespace", "too-long", "none", "int"],
+)
+def test_invalid_prompt_is_rejected(prompt: object) -> None:
+    with pytest.raises(InvalidRouteRequestError):
+        RouteRequest(prompt)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "not json",
+        '{"executor": "local"',
+        "[]",
+        json.dumps({"task_type": "chat", "confidence": 0.9}),
+        _model_reply(executor="shell"),
+        _model_reply(task_type="rm -rf"),
+        _model_reply(executor="skill", task_type="complex"),
+        _model_reply(executor="external", task_type="chat"),
+        _model_reply(confidence="high"),
+        _model_reply(confidence=True),
+        _model_reply(confidence=None),
+        _model_reply(confidence=1.5),
+        _model_reply(confidence=-0.1),
+        '{"executor": "local", "task_type": "chat", "confidence": NaN}',
+        _model_reply(reason=42),
+    ],
+    ids=[
+        "not-json",
+        "truncated-json",
+        "not-object",
+        "missing-executor",
+        "unknown-executor",
+        "unknown-task-type",
+        "skill-for-complex",
+        "external-for-chat",
+        "confidence-string",
+        "confidence-bool",
+        "confidence-null",
+        "confidence-above-1",
+        "confidence-negative",
+        "confidence-nan",
+        "reason-not-string",
+    ],
+)
+def test_invalid_model_decision_is_denied(raw: str) -> None:
+    decision = route(RouteRequest("объясни, что делает этот проект"), lambda _request: raw)
+
+    assert decision.executor is Executor.DENY
+    assert decision.task_type is None
+    assert decision.confidence == 0.0
+    assert decision.reason
