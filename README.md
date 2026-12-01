@@ -25,8 +25,8 @@ Cloud LLMs are useful for difficult software engineering problems, but many ever
 - [ ] Git status, diff, and Conventional Commit message generation.
 - [ ] Natural-language invocation of Ruff and pytest through registered tools.
 - [ ] Local unit test generation for Python code.
-- [ ] Patch preview, isolated validation, and approved application of code changes.
-- [ ] Local codebase index (AST chunking, Ollama embeddings, hybrid BM25 + vector search) and a code search tool.
+- [ ] Patch preview, validation in a temporary copy, and approved application of code changes.
+- [ ] Local codebase index (syntax-tree chunking via language packs, Ollama embeddings, hybrid BM25 + vector search) and a code search tool.
 - [ ] MCP server tools (stdio) in the tool registry, with an allowlist, argument validation, and approvals.
 
 No API charges are incurred by purely local operations. Local inference still requires computing resources.
@@ -62,17 +62,32 @@ The local model can propose structured tool calls. The Python orchestrator valid
 | CLI | Typer, Rich |
 | Configuration and schemas | YAML, Pydantic |
 | Developer tools | Git, Ruff, pytest |
-| Source processing | Python tokenize and ast |
-| Safety | Gitleaks, restricted execution, Docker |
+| Source processing | tree-sitter grammars in language packs |
+| Safety | Gitleaks, approval before running generated code, temporary project copies |
 | Testing and CI | pytest, GitHub Actions |
 
-The MVP targets Python repositories. The current local model is `qwen3:8b`; the final choice depends on available hardware and tool-calling reliability.
+Language knowledge lives in language packs (project markers, tree-sitter grammar, comment syntax, default lint and test commands). The MVP ships the Python pack; repositories in other languages (C#, JS/TS, Rust) get the language-independent features first, and their packs follow. Monorepos are supported by detecting each subproject's root. The current local model is `qwen3:8b`; the final choice depends on available hardware and tool-calling reliability.
 
 ## Getting started (planned)
 
-Prerequisites: Python 3.15+, uv, GNU Make, Git, a running Ollama instance with a compatible local model, and Docker for isolated code execution. Gitleaks and external API credentials are required for the corresponding external workflow. Offline features should work without cloud credentials.
+Codalado runs wherever you install it: directly on your machine or inside your project's dev container. Choosing one is up to you; generated code only ever runs after your approval, in a temporary copy of the project, without secrets in the environment, but network access and files outside the copy are not isolated.
 
-Example setup for the planned repository (replace the URL and provider configuration with actual values):
+Prerequisites: uv (it installs Python 3.15 for Codalado, independent of your project's runtime), Git and a running Ollama instance with a compatible local model. Gitleaks and external API credentials are required for the corresponding external workflow. Offline features should work without cloud credentials.
+
+**On your machine** (Linux, macOS, Windows; Ollama on `localhost:11434` by default):
+
+```bash
+uv tool install git+https://github.com/amgSTRIDeR/Codalado
+ollama pull qwen3:8b
+cd path/to/your/repo
+codalado doctor
+```
+
+**Inside your project's dev container**: run the same `uv tool install` command in the container (add it to `postCreateCommand` so it survives rebuilds) and point `OLLAMA_HOST` at the host's Ollama, as described in "Ollama on the host for the dev container" below.
+
+Installing with `uv tool install` has not been verified yet.
+
+**Developing Codalado itself** (GNU Make is also required):
 
 ```bash
 git clone <repository-url>
@@ -154,8 +169,7 @@ budget:
 security:
   detect_secrets: true
   confirm_file_changes: true
-  sandbox_execution: true
-  allow_network_in_sandbox: false
+  confirm_code_execution: true   # approval before running generated code or tests
 
 output:
   language: ru
@@ -183,7 +197,7 @@ streaming yet) and the global `--config PATH` option. The other commands are pla
 | `codalado git diff` | Show repository changes |
 | `codalado git commit-message` | Suggest a commit title from staged changes |
 | `codalado lint` | Run the configured linter |
-| `codalado test` | Run tests in an isolated environment |
+| `codalado test` | Run the project's tests (language pack or configured command) |
 | `codalado comments add src/service.py` | Generate temporary educational comments |
 | `codalado comments remove src/service.py` | Remove only Codalado educational comments |
 | `codalado generate-tests src/service.py` | Generate and review unit tests |
@@ -230,7 +244,7 @@ The MVP is designed around the following controls:
 - Secret scanning and exact outgoing payload preview before every external request; cancellation prevents sending the payload.
 - Session-level cost tracking and configurable budget checks. Pre-request costs are estimates; actual usage is collected from the provider response when available.
 - Patch validation in a temporary workspace before writing to the original project.
-- Isolated execution of generated code and tests, without network access or secrets; no automatic host execution if isolation is unavailable.
+- Generated code and tests run only after approval of the exact command, in a temporary copy of the project, with a timeout and without secrets in the environment; network access is not isolated, and generated code never runs automatically.
 - Protection of existing uncommitted changes.
 - MCP servers only from configuration, allowlisted tools, approval of calls, and no secrets in the server environment.
 

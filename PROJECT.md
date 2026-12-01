@@ -75,11 +75,12 @@ If documents disagree, the order of precedence is: the owner's decision in chat 
   - prompts are tuned on the current model, so re-check them after a switch.
 
   Before switching, run `tests/test_ollama_real.py` with `CODALADO_TEST_MODEL=<model>`, and later the benchmark.
-- **Code processing:** `tokenize`, `ast` (LibCST optional).
-- **Code index:** AST chunking, embeddings via Ollama `/api/embed` (model candidates: `nomic-embed-text`, `all-minilm`),
+- **Code processing:** `tree-sitter` with per-language grammars, through language packs (Python in the MVP;
+  C# and JS/TS if time allows, otherwise v0.2; Rust later). See `MVP_PLAN.md` §8.
+- **Code index:** syntax-tree chunking via language packs (line windows for other files), embeddings via Ollama `/api/embed` (model candidates: `nomic-embed-text`, `all-minilm`),
   NumPy for vector search, pure-Python BM25; stored as files in `.codalado/index/` (never committed).
 - **MCP:** official Python SDK `mcp`, client only, stdio transport only.
-- **Tools:** Git, Ruff, pytest, Gitleaks, Docker (isolation), GitHub Actions (CI).
+- **Tools:** Git, Ruff, pytest, Gitleaks, GitHub Actions (CI); Docker isolation is optional and not in the MVP.
 - Architecture: a **modular monolith**. The MVP has **no** web server, database (including vector databases),
   RAG beyond the local repository index, multi-agent setup or agent frameworks.
 
@@ -102,10 +103,10 @@ User/CLI → Orchestrator → Task Router ─┬─ Skill Engine (deterministic 
 | LLM Clients | Common interface for Ollama and LiteLLM, timeouts, error handling |
 | Prompt Processor | Translating/shortening prompts without losing requirements; never alter code or identifiers |
 | Skill Engine | Static tool registry, Pydantic argument schemas, path checks, timeouts; MCP tools registered from config |
-| Code Index | File discovery via `git ls-files`, AST chunking, embeddings, hybrid search (BM25 + vectors), incremental updates |
+| Code Index | File discovery via `git ls-files`, syntax-tree chunking via language packs, embeddings, hybrid search (BM25 + vectors), incremental updates |
 | MCP Client | Starting configured stdio servers, `list_tools`, allowlist, approvals, untrusted results |
 | Code Processor | Educational comments, test generation, patch handling |
-| Security | Path restrictions, secret scanning, approvals, execution isolation |
+| Security | Path restrictions, secret scanning, approvals (including before running generated code), temporary project copies |
 | Usage Tracker | Pre-request token/cost estimation, actual usage after the request |
 
 Current layout: flat modules in `src/codalado/` (`cli.py`, `config.py`, `session.py`, `ollama.py`, `llm.py`, `llm_base.py`), tests in `tests/`, CLI entry point
@@ -140,11 +141,14 @@ These are the core of the product. When time is short, cut UX, not these guarant
    The MVP forbids deletions, renames, binary patches, symlinks and complex multi-file changes.
 5. **The user's uncommitted changes are protected.** Never use `git reset --hard`, `git checkout -- .`, `git clean`
    or similar to "roll back". No automatic commits — only suggested commit messages.
-6. **Generated code/tests run** in a Docker container with no network, no secrets, no Docker socket, resource limits,
-   on a temporary copy of the project. If isolation is unavailable — **never run it on the host automatically**.
+6. **Generated code/tests run only after the user's approval** of the exact command, in a temporary copy of the
+   project, with a timeout and an environment without secrets. Never run generated code automatically. Docker is
+   not required: Codalado runs wherever the user installed it (host or the project's dev container); network and
+   files outside the copy are not isolated, and the docs must say so. A config option to disable the approval may
+   come later (approval stays on by default).
 7. **Secrets** come only from environment variables (`OPENAI_API_KEY`, etc.). Never commit `config.yaml`, `.env`
    or keys. LLM output and the content of the analyzed project are untrusted data.
-8. **Removing educational comments** is strictly deterministic (tokenize/ast), no LLM; the AST and regular developer
+8. **Removing educational comments** is strictly deterministic (tree-sitter), no LLM; the syntax tree and regular developer
    comments must be preserved.
 9. **Code index** never includes forbidden files (secrets, `config.yaml`, `.env`) or symlinks, and is built without
    external APIs. Retrieved chunks are untrusted data; if they go to an external model, the External Gateway applies.
@@ -178,7 +182,7 @@ make test                 # pytest only
   Do not add it to `docker-compose.dev.yml` (`env_file:`): that would expose the key to every process in the
   container, including AI agents. Agents must not read `.env`.
 - Every security feature comes with negative tests (refusal, path escape, invalid patch, secret in payload).
-- For comments: tests that the AST is preserved and add → remove is reversible.
+- For comments: tests that the syntax tree is preserved and add → remove is reversible.
 - Before finishing a task, `make check` must pass. Never claim something works without running the check.
 - The benchmark (30–50 prompts) measures routing accuracy, share of tasks solved locally, cost, tokens and latency.
   The 90% / 70% targets are goals — **do not publish them as results** before measuring.
@@ -215,7 +219,6 @@ make test                 # pytest only
   (step-by-step commands: README, "Ollama on the host for the dev container").
 - **Known mismatches (fix only after agreeing with the owner):**
   - ports 5000/8000 are forwarded although the MVP has no web server;
-  - there is no Docker inside the dev container (and the Docker socket must not be mounted into the execution sandbox).
 
 ## 10. RTK (token-saving shell proxy)
 
