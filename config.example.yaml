@@ -1,0 +1,12 @@
+# Codalado configuration template. Copy to config.yaml (git-ignored) and edit.
+# Without config.yaml, built-in defaults are used (`codalado doctor` shows the
+# source). Unknown keys are errors.
+# The Ollama address is not set here: it comes from OLLAMA_HOST
+# (default http://localhost:11434). Never put API keys in this file.
+
+models:
+  local:
+    provider: ollama        # the only supported local provider
+    model: qwen3:8b         # must be pulled: ollama pull qwen3:8b
+    think: false            # reasoning mode of thinking models; slower when true
+    timeout_s: 120          # seconds per request, including a cold model load

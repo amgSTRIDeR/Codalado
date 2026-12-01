@@ -82,7 +82,9 @@ def test_ollama_client_delegates_to_chat(mocker) -> None:
     tools = [{"type": "function", "function": {"name": "f"}}]
 
     assert client.chat(MESSAGES, tools=tools) is reply
-    chat.assert_called_once_with("qwen3:8b", MESSAGES, tools=tools, timeout=5.0)
+    chat.assert_called_once_with(
+        "qwen3:8b", MESSAGES, tools=tools, timeout=5.0, think=None
+    )
 
 
 def test_ollama_error_is_an_llm_error() -> None:

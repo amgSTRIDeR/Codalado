@@ -3,8 +3,9 @@
 Every test runs offline, without an Ollama daemon and without API keys:
 
 * ``--disable-socket`` (pyproject.toml) makes any real network call fail.
-* ``_isolate_environment`` (autouse) strips provider credentials and pins
-  ``OLLAMA_HOST`` so a developer's shell cannot leak into tests.
+* ``_isolate_environment`` (autouse) strips provider credentials, pins
+  ``OLLAMA_HOST`` and runs each test in a temporary directory, so a
+  developer's shell or ``config.yaml`` cannot leak into tests.
 * ``ollama_api`` mocks the Ollama HTTP API with respx.
 * ``fake_llm`` replaces the LiteLLM boundary in ``codalado.llm``.
 
@@ -41,7 +42,9 @@ _REAL_PROVIDER_ENV = {name: value for name, value in os.environ.items() if _is_s
 
 
 @pytest.fixture(autouse=True)
-def _isolate_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+def _isolate_environment(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    # A developer's ./config.yaml must not leak into tests.
+    monkeypatch.chdir(tmp_path)
     for name in list(os.environ):
         if _is_secret_env(name):
             monkeypatch.delenv(name)

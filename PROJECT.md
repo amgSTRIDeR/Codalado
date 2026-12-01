@@ -19,7 +19,9 @@ External models never get direct shell or filesystem access.
 
 ## 2. Current status (important)
 
-- The project is in **early MVP development**. Implemented so far: `codalado doctor` (Python and Ollama checks),
+- The project is in **early MVP development**. Implemented so far: `codalado doctor` (Python, config, Ollama and local model checks),
+  `codalado ask` (one question to the local model), configuration (`codalado.config`: optional `config.yaml`,
+  `models.local` section only),
   the Ollama client (`codalado.ollama`: model list, non-streaming chat with native tool calls, timeouts and
   error mapping, `OllamaClient`), the LiteLLM boundary (`codalado.llm`: error mapping, `ExternalClient` without
   tools), the common client interface (`codalado.llm_base`: `ChatClient`, `ChatReply`, `LLMError`) and offline
@@ -45,6 +47,7 @@ External models never get direct shell or filesystem access.
 | `AGENTS.md` | Global agent rules (mounted from outside, read-only) |
 | `src/codalado/` | Application code |
 | `pyproject.toml`, `uv.lock`, `Makefile`, `tests/` | Python project metadata, locked dependencies and local quality checks |
+| `config.example.yaml` | Configuration template; a test checks it passes schema validation |
 | `.env.example` | Template for the local, git-ignored `.env` (API keys and models for `real_llm` tests) |
 | `.claude/settings.json`, `.github/hooks/rtk-rewrite.json` | RTK hooks for Claude Code and Copilot |
 | `Dockerfile.dev`, `docker-compose.dev.yml`, `.devcontainer/` | Dev environment |
@@ -57,11 +60,11 @@ If documents disagree, the order of precedence is: the owner's decision in chat 
 
 - **Python 3.15+**, dependency manager **uv** (`uv sync`, `uv run …`), project config in `pyproject.toml`.
 - **CLI:** Typer + Rich. Prompt Toolkit is optional, only if the basics are not enough.
-- **Config and schemas:** YAML + Pydantic (`config.example.yaml` will be the committed template — not created yet; `config.yaml` is local and never committed).
+- **Config and schemas:** YAML + Pydantic (`config.example.yaml` is the committed template; `config.yaml` is local and never committed; lookup: `--config` → `./config.yaml` → built-in defaults).
 - **LLMs:** Ollama via the official `ollama` Python client (current model: `qwen3:8b`, not final);
   LiteLLM for external providers only — local-model traffic never goes through LiteLLM.
-  The code is not tied to a model: `ollama.chat()` takes the model name as an argument (it will come from
-  `models.local.model` in the config). A replacement local model must meet these requirements:
+  The code is not tied to a model: `ollama.chat()` takes the model name as an argument (the CLI takes it
+  from `models.local.model` in the config). A replacement local model must meet these requirements:
   - **native Ollama tool calling** — calls arrive in the `tool_calls` field; JSON written into `content` is not
     parsed and is not treated as a tool call (deny by default);
   - **tool selection and instruction following** good enough for the benchmark (routing accuracy, share of
@@ -104,7 +107,7 @@ User/CLI → Orchestrator → Task Router ─┬─ Skill Engine (deterministic 
 | Security | Path restrictions, secret scanning, approvals, execution isolation |
 | Usage Tracker | Pre-request token/cost estimation, actual usage after the request |
 
-Current layout: flat modules in `src/codalado/` (`cli.py`, `ollama.py`, `llm.py`, `llm_base.py`), tests in `tests/`, CLI entry point
+Current layout: flat modules in `src/codalado/` (`cli.py`, `config.py`, `ollama.py`, `llm.py`, `llm_base.py`), tests in `tests/`, CLI entry point
 `codalado` declared in `pyproject.toml`. Splitting into `src/codalado/<module>/` packages is still only a suggestion.
 
 ## 5. Planned CLI

@@ -2,7 +2,7 @@
 
 A local-first AI coding assistant that routes everyday development tasks to a local LLM or deterministic tools and delegates complex requests to external LLMs when needed.
 
-**Project status:** MVP in development (`v0.1.0`). Only `codalado doctor` is implemented so far. The rest of this README describes the target design and CLI; other commands, installation steps, and features below are not yet implemented.
+**Project status:** MVP in development (`v0.1.0`). Implemented so far: `codalado doctor`, `codalado ask` (one question to the local model) and reading `config.yaml`. The rest of this README describes the target design and CLI; other commands, installation steps, and features below are not yet implemented.
 
 ## Motivation
 
@@ -82,7 +82,7 @@ ollama pull qwen3:8b
 uv run codalado doctor
 ```
 
-Ensure Ollama is running before executing `codalado doctor`. The example local model is subject to validation. A `config.example.yaml` template is planned; configuration files are not read yet.
+Ensure Ollama is running before executing `codalado doctor`. The example local model is subject to validation. Configuration is optional: copy `config.example.yaml` to `config.yaml` to change the defaults.
 
 ### Ollama on the host for the dev container (Linux)
 
@@ -126,6 +126,11 @@ uv run codalado doctor
 
 ### Configuration (proposed)
 
+Implemented now: an optional `config.yaml` in the current directory (or `--config PATH`) with the `models.local`
+section only (`provider`, `model`, `think`, `timeout_s`); see `config.example.yaml`. Without the file, built-in
+defaults are used. Unknown keys are rejected, so the other sections below are planned and not accepted yet.
+The full target configuration:
+
 ```yaml
 models:
   local:
@@ -158,6 +163,9 @@ The Ollama address is not part of the config: it comes from `OLLAMA_HOST` (defau
 ## Usage (planned CLI)
 
 Run commands from the target Git repository once Codalado is installed and available on `PATH`. During development, use `uv run codalado` from the Codalado source environment; the target project directory must be supplied or selected appropriately.
+
+Implemented now: `doctor` (runtime, config, Ollama and local model checks), `ask` (local model only, no session
+context) and the global `--config PATH` option. The other commands are planned.
 
 | Command | Description |
 | --- | --- |
