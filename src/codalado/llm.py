@@ -1,11 +1,24 @@
 """The single boundary between Codalado and LiteLLM.
 
-Application code calls ``complete()`` and never imports litellm directly.
-Tests replace ``_litellm_completion`` (see the ``fake_llm`` fixture in
-tests/conftest.py), so no model, daemon or API key is ever needed.
+Application code calls ``complete()`` or ``ExternalClient`` and never imports
+litellm directly. Tests replace ``_litellm_completion`` (see the ``fake_llm``
+fixture in tests/conftest.py), so no model, daemon or API key is ever needed.
+
+Sending a request here sends data to an external provider. Until the
+External Gateway exists (secret scanning, payload preview, cost estimate,
+explicit approval), nothing in the CLI may call this module.
 """
 
+from collections.abc import Mapping, Sequence
 from typing import Any
+
+from codalado.llm_base import ChatReply, LLMError
+
+DEFAULT_TIMEOUT_S = 60.0
+
+
+class ExternalLLMError(LLMError):
+    """The external provider is unreachable, timed out or returned an error."""
 
 
 def _litellm_completion(**kwargs: Any) -> Any:
@@ -16,7 +29,54 @@ def _litellm_completion(**kwargs: Any) -> Any:
     return litellm.completion(**kwargs)
 
 
-def complete(model: str, messages: list[dict[str, str]], timeout: float = 60.0) -> str:
-    """Send a chat completion request and return the assistant's text."""
-    response = _litellm_completion(model=model, messages=messages, timeout=timeout)
+def _litellm_errors() -> tuple[type[Exception], ...]:
+    # LiteLLM maps provider errors to these classes. They share no LiteLLM
+    # base class (only openai.APIError, a transitive dependency), so they are
+    # listed explicitly; anything else propagates unchanged.
+    from litellm import exceptions as e
+
+    return (
+        e.APIConnectionError,
+        e.APIError,
+        e.APIResponseValidationError,
+        e.AuthenticationError,
+        e.BadGatewayError,
+        e.BadRequestError,  # includes ContextWindowExceededError and similar
+        e.InternalServerError,
+        e.InvalidRequestError,
+        e.NotFoundError,
+        e.PermissionDeniedError,
+        e.RateLimitError,
+        e.ServiceUnavailableError,
+        e.Timeout,
+        e.UnprocessableEntityError,
+    )
+
+
+def complete(
+    model: str, messages: Sequence[Mapping[str, Any]], timeout: float = DEFAULT_TIMEOUT_S
+) -> str:
+    """Send a chat completion request and return the assistant's text.
+
+    Raises ``ExternalLLMError`` on failure.
+    """
+    try:
+        response = _litellm_completion(model=model, messages=messages, timeout=timeout)
+    except _litellm_errors() as exc:
+        raise ExternalLLMError(f"{exc.__class__.__name__}: {exc}") from exc
     return response.choices[0].message.content or ""
+
+
+class ExternalClient:
+    """``ChatClient`` for an external model through LiteLLM.
+
+    It takes no tool definitions: external models never get access to tools.
+    """
+
+    def __init__(self, model: str, timeout: float = DEFAULT_TIMEOUT_S) -> None:
+        self.model = model
+        self.timeout = timeout
+
+    def chat(self, messages: Sequence[Mapping[str, Any]]) -> ChatReply:
+        content = complete(self.model, messages, timeout=self.timeout)
+        return ChatReply(content=content, tool_calls=[])

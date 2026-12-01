@@ -10,11 +10,12 @@ The ``ollama`` client is built on httpx, so tests mock it with respx
 import os
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass
 from typing import Any
 
 import httpx
 import ollama
+
+from codalado.llm_base import ChatReply, LLMError, ToolCall
 
 DEFAULT_OLLAMA_URL = "http://localhost:11434"
 DEFAULT_OLLAMA_PORT = 11434
@@ -24,20 +25,8 @@ DEFAULT_TIMEOUT_S = 3.0
 DEFAULT_CHAT_TIMEOUT_S = 120.0
 
 
-class OllamaError(Exception):
+class OllamaError(LLMError):
     """Ollama is unreachable or answered with an error."""
-
-
-@dataclass(frozen=True)
-class ToolCall:
-    name: str
-    arguments: dict[str, Any]
-
-
-@dataclass(frozen=True)
-class ChatReply:
-    content: str
-    tool_calls: list[ToolCall]
 
 
 def base_url() -> str:
@@ -93,3 +82,18 @@ def chat(
         for call in message.tool_calls or []
     ]
     return ChatReply(content=message.content or "", tool_calls=tool_calls)
+
+
+class OllamaClient:
+    """``ChatClient`` for a local Ollama model; the only client that accepts tools."""
+
+    def __init__(self, model: str, timeout: float = DEFAULT_CHAT_TIMEOUT_S) -> None:
+        self.model = model
+        self.timeout = timeout
+
+    def chat(
+        self,
+        messages: Sequence[Mapping[str, Any]],
+        tools: Sequence[Mapping[str, Any]] | None = None,
+    ) -> ChatReply:
+        return chat(self.model, messages, tools=tools, timeout=self.timeout)

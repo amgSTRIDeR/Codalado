@@ -32,10 +32,18 @@ _SECRET_ENV_SUFFIXES = ("_API_KEY", "_API_BASE", "_TOKEN")
 _SECRET_ENV_NAMES = {"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AZURE_API_VERSION"}
 
 
+def _is_secret_env(name: str) -> bool:
+    return name in _SECRET_ENV_NAMES or name.endswith(_SECRET_ENV_SUFFIXES)
+
+
+# Captured before ``_isolate_environment`` removes them, for ``real_provider``.
+_REAL_PROVIDER_ENV = {name: value for name, value in os.environ.items() if _is_secret_env(name)}
+
+
 @pytest.fixture(autouse=True)
 def _isolate_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in list(os.environ):
-        if name in _SECRET_ENV_NAMES or name.endswith(_SECRET_ENV_SUFFIXES):
+        if _is_secret_env(name):
             monkeypatch.delenv(name)
     monkeypatch.setenv("OLLAMA_HOST", TEST_OLLAMA_URL)
 
@@ -47,6 +55,13 @@ def real_ollama(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv("OLLAMA_HOST")
     else:
         monkeypatch.setenv("OLLAMA_HOST", _REAL_OLLAMA_HOST)
+
+
+@pytest.fixture
+def real_provider(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Restore the developer's provider credentials for external ``real_llm`` tests."""
+    for name, value in _REAL_PROVIDER_ENV.items():
+        monkeypatch.setenv(name, value)
 
 
 @pytest.fixture

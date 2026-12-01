@@ -21,9 +21,13 @@ External models never get direct shell or filesystem access.
 
 - The project is in **early MVP development**. Implemented so far: `codalado doctor` (Python and Ollama checks),
   the Ollama client (`codalado.ollama`: model list, non-streaming chat with native tool calls, timeouts and
-  error mapping), the LiteLLM boundary (`codalado.llm`) and offline test fixtures.
+  error mapping, `OllamaClient`), the LiteLLM boundary (`codalado.llm`: error mapping, `ExternalClient` without
+  tools), the common client interface (`codalado.llm_base`: `ChatClient`, `ChatReply`, `LLMError`) and offline
+  test fixtures. Nothing in the CLI calls the external client yet: that waits for the External Gateway.
 - Tool calling check (01.12.2026): `qwen3:8b` returned a native `tool_calls` entry in a single run of
   `tests/test_ollama_real.py`. Reliability across many prompts has not been measured yet.
+- External request check (01.12.2026): `tests/test_llm_real.py` passed against an Anthropic model through LiteLLM
+  with a fixed prompt and no project data.
 - Target version: `v0.1.0` (MVP: 24 working days + 8 reserve days, weekends included, 23.11–24.12.2026;
   release date is fixed, see the dated schedule in `MVP_PLAN.md`).
 - All MVP checklist items are open. **Do not mark an item as done or describe a feature in the README as working
@@ -99,7 +103,7 @@ User/CLI → Orchestrator → Task Router ─┬─ Skill Engine (deterministic 
 | Security | Path restrictions, secret scanning, approvals, execution isolation |
 | Usage Tracker | Pre-request token/cost estimation, actual usage after the request |
 
-Current layout: flat modules in `src/codalado/` (`cli.py`, `ollama.py`, `llm.py`), tests in `tests/`, CLI entry point
+Current layout: flat modules in `src/codalado/` (`cli.py`, `ollama.py`, `llm.py`, `llm_base.py`), tests in `tests/`, CLI entry point
 `codalado` declared in `pyproject.toml`. Splitting into `src/codalado/<module>/` packages is still only a suggestion.
 
 ## 5. Planned CLI
