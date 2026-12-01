@@ -1,7 +1,8 @@
 # Spec 01 — Task Router (core module)
 
 **Module:** `src/codalado/router.py` · **Tests:** `tests/test_router.py`,
-`tests/test_router_real.py` (`real_llm`) · **MVP plan:** days 6–7
+`tests/test_router_properties.py` (Hypothesis), `tests/test_router_real.py` (`real_llm`) ·
+**MVP plan:** days 6–7
 
 ## Purpose
 
@@ -96,12 +97,20 @@ the router does not pick one. It asks the local model, which can plan several to
 2. Deterministic rules: `match_skill()` with case-insensitive Russian and English patterns. A
    rule matches only a *run/show* request: "напиши тесты" (generate tests) is not a `test` skill.
    For `git` and `lint`, a run/show verb (`запусти`, `прогони`, `проверь`, `покажи`, `выведи`,
-   `run`, `check`, `show`) must precede the tool name in the same sentence, so questions such as
-   "что делает git diff?" go to the local model.
+   `run`, `check`, `show`) must precede the tool name in the same sentence and at most 40
+   characters before it, so questions such as "что делает git diff?" go to the local model.
+   Running tests executes project code, so `test` needs a verb that means *run* (`запусти…`,
+   `прогони…`, `run`) before `pytest`, `test(s)` or `тест…` under the same conditions:
+   "pytest", "что такое pytest?", "покажи тесты" and "напиши тесты на pytest" go to the model.
 3. Model decision validation: `ModelDecision` (Pydantic) and `parse_decision()` with
    deny-by-default; external `tier` with the default fallback.
 4. Entry point `route()`, the local model adapter `make_local_decide()` and tests: positive
    scenarios, boundary cases, invalid input; `real_llm` smoke checks of the prompt.
+5. Property-based tests (Hypothesis, at least 200 examples each, part of `make check`):
+   - deny by default: any reply yields a well-formed decision, and a reply is accepted exactly
+     when the rules above allow it;
+   - skill rules: a run verb before the tool within the gap routes to that skill, a longer gap
+     or a prompt without a run verb never does.
 
 ## Constraints
 

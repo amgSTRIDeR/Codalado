@@ -121,6 +121,35 @@ def test_tool_mention_without_run_verb_defers_to_model(prompt: str) -> None:
     assert decision.executor is Executor.LOCAL
 
 
+# Regression: counterexamples found by tests/test_router_properties.py.
+@pytest.mark.parametrize(
+    "prompt",
+    ["запусти tests", "прогони тесты", "run all tests", "run pytest", "запустите все тесты"],
+)
+def test_run_verb_before_any_test_wording_runs_tests(prompt: str) -> None:
+    decision = route(RouteRequest(prompt), _must_not_call)
+
+    assert decision.executor is Executor.SKILL
+    assert decision.task_type is TaskType.TEST
+
+
+@pytest.mark.parametrize(
+    "prompt",
+    ["pytest", "что такое pytest?", "напиши тесты на pytest", "покажи тесты для cart.py"],
+)
+def test_test_mention_without_run_verb_defers_to_model(prompt: str) -> None:
+    calls: list[RouteRequest] = []
+
+    def decide(request: RouteRequest) -> str:
+        calls.append(request)
+        return _model_reply(task_type="explain")
+
+    decision = route(RouteRequest(prompt), decide)
+
+    assert len(calls) == 1
+    assert decision.executor is Executor.LOCAL
+
+
 def test_confidence_at_threshold_is_accepted_and_below_is_denied() -> None:
     accepted = parse_decision(_model_reply(confidence=MIN_CONFIDENCE))
     denied = parse_decision(_model_reply(confidence=MIN_CONFIDENCE - 0.01))
