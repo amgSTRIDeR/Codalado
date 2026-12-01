@@ -178,7 +178,7 @@ make test                 # pytest only
   on the `claude_config` named volume, so it survives rebuilds. First run: `claude` and log in via the printed URL.
 - `postCreateCommand` installs project and development dependencies with `uv sync --group dev` and, if a `skills/`
   directory exists, symlinks it to `~/.copilot/skills`.
-- Ollama is not started in the container. `docker-compose.dev.yml` maps `host.docker.internal` to the host
+- Ollama is not started in the container: on the host it uses the GPU without container GPU setup, keeps pulled models across container rebuilds and matches how users run Codalado (details: README). `docker-compose.dev.yml` maps `host.docker.internal` to the host
   (`extra_hosts: host-gateway`) and sets `OLLAMA_HOST` (used by Codalado) and `OLLAMA_API_BASE` (used by LiteLLM)
   to `http://host.docker.internal:11434`. On a Linux host, Ollama listens on `127.0.0.1` by default and is
   unreachable from the container. Bind it to the `docker0` address instead of `0.0.0.0`, so port 11434 stays closed

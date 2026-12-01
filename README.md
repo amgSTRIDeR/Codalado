@@ -86,7 +86,7 @@ Ensure Ollama is running before executing `codalado doctor`. The example local m
 
 ### Ollama on the host for the dev container (Linux)
 
-The dev container does not run Ollama. It reaches the host daemon at `http://host.docker.internal:11434`. `docker-compose.dev.yml` maps that name to the host and sets `OLLAMA_HOST` and `OLLAMA_API_BASE` accordingly. On Linux, Ollama listens on `127.0.0.1` by default, so the container cannot reach it. Bind it to the `docker0` address (`172.17.0.1`, check with `ip -4 addr show docker0`) instead of `0.0.0.0`, so port 11434 is not exposed to external networks.
+The dev container does not run Ollama. It reaches the host daemon at `http://host.docker.internal:11434`. Ollama stays on the host for three reasons: the host daemon uses the GPU without extra container GPU setup (such as the NVIDIA Container Toolkit), pulled models (several GB each) survive dev-container rebuilds, and this matches how users run Codalado against a locally installed Ollama. Codalado only reads `OLLAMA_HOST`, so the same code works on the host and in the container. `docker-compose.dev.yml` maps that name to the host and sets `OLLAMA_HOST` and `OLLAMA_API_BASE` accordingly. On Linux, Ollama listens on `127.0.0.1` by default, so the container cannot reach it. Bind it to the `docker0` address (`172.17.0.1`, check with `ip -4 addr show docker0`) instead of `0.0.0.0`, so port 11434 is not exposed to external networks.
 
 Create a systemd drop-in for the Ollama service on the host:
 
