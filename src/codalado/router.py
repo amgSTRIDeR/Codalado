@@ -83,9 +83,19 @@ def _deny(reason: str) -> RouteDecision:
 
 # Rules match requests to *run or show* something; "напиши тесты" (generate tests)
 # is deliberately not a TEST skill request.
+# A run/show verb must precede the tool name in the same sentence, so questions such as
+# "почему линтер ругается?" or "что делает git diff?" go to the model instead.
+_RUN_OR_SHOW = r"\b(?:запусти|прогони|проверь|покажи|выведи|run|check|show)\b[^.?!\n]{0,40}?"
+
 _SKILL_RULES: tuple[tuple[TaskType, re.Pattern[str]], ...] = (
-    (TaskType.GIT, re.compile(r"\bgit\s+(status|diff)\b|\bстатус\w*\s+репозитор", re.IGNORECASE)),
-    (TaskType.LINT, re.compile(r"\bruff\b|\blint(er)?\b|\bлинт", re.IGNORECASE)),
+    (
+        TaskType.GIT,
+        re.compile(
+            _RUN_OR_SHOW + r"(?:\bgit\s+(?:status|diff)\b|\bстатус\w*\s+репозитор)",
+            re.IGNORECASE,
+        ),
+    ),
+    (TaskType.LINT, re.compile(_RUN_OR_SHOW + r"(?:\bruff\b|\blint|\bлинт)", re.IGNORECASE)),
     (
         TaskType.TEST,
         re.compile(r"\bpytest\b|\brun\s+(the\s+)?tests?\b|\bзапусти\w*\s+тест", re.IGNORECASE),

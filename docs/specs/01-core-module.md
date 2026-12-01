@@ -74,6 +74,9 @@ the router does not pick one. It asks the local model, which can plan several to
    validation, `RouteDecision`.
 2. Deterministic rules: `match_skill()` with case-insensitive Russian and English patterns. A
    rule matches only a *run/show* request: "напиши тесты" (generate tests) is not a `test` skill.
+   For `git` and `lint`, a run/show verb (`запусти`, `прогони`, `проверь`, `покажи`, `выведи`,
+   `run`, `check`, `show`) must precede the tool name in the same sentence, so questions such as
+   "что делает git diff?" go to the local model.
 3. Model decision validation: `parse_decision()` with deny-by-default.
 4. Entry point `route()` and tests: positive scenarios, boundary cases, invalid input.
 

@@ -34,6 +34,7 @@ def _model_reply(**fields: object) -> str:
     [
         ("покажи git status", TaskType.GIT),
         ("Show me the GIT DIFF please", TaskType.GIT),
+        ("покажи статус репозитория", TaskType.GIT),
         ("проверь код линтером", TaskType.LINT),
         ("run ruff on src", TaskType.LINT),
         ("запусти тесты", TaskType.TEST),
@@ -85,6 +86,29 @@ def test_test_generation_is_not_a_test_run_skill() -> None:
         lambda _request: _model_reply(task_type="explain"),
     )
 
+    assert decision.executor is Executor.LOCAL
+
+
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        "почему линтер ругается на эту строку?",
+        "настрой правила линтера",
+        "объясни правило ruff E501",
+        "что делает git diff --cached?",
+        "что такое статус репозитория?",
+    ],
+)
+def test_tool_mention_without_run_verb_defers_to_model(prompt: str) -> None:
+    calls: list[RouteRequest] = []
+
+    def decide(request: RouteRequest) -> str:
+        calls.append(request)
+        return _model_reply(task_type="explain")
+
+    decision = route(RouteRequest(prompt), decide)
+
+    assert len(calls) == 1
     assert decision.executor is Executor.LOCAL
 
 
