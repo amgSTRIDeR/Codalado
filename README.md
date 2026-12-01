@@ -66,7 +66,7 @@ The local model can propose structured tool calls. The Python orchestrator valid
 | Safety | Gitleaks, restricted execution, Docker |
 | Testing and CI | pytest, GitHub Actions |
 
-The MVP targets Python repositories. A 7B or 14B coding model is an initial candidate; the final choice depends on available hardware and tool-calling reliability.
+The MVP targets Python repositories. The current local model is `qwen3:8b`; the final choice depends on available hardware and tool-calling reliability.
 
 ## Getting started (planned)
 
@@ -78,7 +78,7 @@ Example setup for the planned repository (replace the URL and provider configura
 git clone <repository-url>
 cd codalado
 uv sync --group dev
-ollama pull qwen2.5-coder:7b
+ollama pull qwen3:8b
 uv run codalado doctor
 ```
 
@@ -130,7 +130,7 @@ uv run codalado doctor
 models:
   local:
     provider: ollama
-    model: qwen2.5-coder:7b
+    model: qwen3:8b
   external:
     model: ${EXTERNAL_MODEL}
 

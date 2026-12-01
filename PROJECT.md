@@ -50,7 +50,7 @@ If documents disagree, the order of precedence is: the owner's decision in chat 
 - **Python 3.15+**, dependency manager **uv** (`uv sync`, `uv run …`), project config in `pyproject.toml`.
 - **CLI:** Typer + Rich. Prompt Toolkit is optional, only if the basics are not enough.
 - **Config and schemas:** YAML + Pydantic (`config.example.yaml` will be the committed template — not created yet; `config.yaml` is local and never committed).
-- **LLMs:** Ollama via the official `ollama` Python client (candidate: `qwen2.5-coder:7b`/`14b`, not final);
+- **LLMs:** Ollama via the official `ollama` Python client (current model: `qwen3:8b`, not final);
   LiteLLM for external providers only — local-model traffic never goes through LiteLLM.
 - **Code processing:** `tokenize`, `ast` (LibCST optional).
 - **Code index:** AST chunking, embeddings via Ollama `/api/embed` (model candidates: `nomic-embed-text`, `all-minilm`),

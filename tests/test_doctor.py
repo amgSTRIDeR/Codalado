@@ -7,13 +7,13 @@ runner = CliRunner()
 
 
 def test_doctor_passes_when_ollama_has_models(ollama_api) -> None:
-    model = {"name": "qwen2.5-coder:7b", "model": "qwen2.5-coder:7b"}
+    model = {"name": "qwen3:8b", "model": "qwen3:8b"}
     ollama_api.get("/api/tags").respond(json={"models": [model]})
 
     result = runner.invoke(app, ["doctor"])
 
     assert result.exit_code == 0, result.output
-    assert "qwen2.5-coder:7b" in result.output
+    assert "qwen3:8b" in result.output
 
 
 def test_doctor_fails_when_ollama_is_down(ollama_api) -> None:

@@ -24,7 +24,7 @@ def test_complete_goes_through_the_mocked_boundary(fake_llm) -> None:
     fake_llm.reply = "hello"
     messages = [{"role": "user", "content": "hi"}]
 
-    assert llm.complete("ollama/qwen2.5-coder:7b", messages) == "hello"
+    assert llm.complete("ollama/qwen3:8b", messages) == "hello"
     fake_llm.assert_called_once_with(
-        model="ollama/qwen2.5-coder:7b", messages=messages, timeout=60.0
+        model="ollama/qwen3:8b", messages=messages, timeout=60.0
     )
