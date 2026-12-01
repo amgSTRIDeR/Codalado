@@ -137,7 +137,10 @@ models:
     provider: ollama
     model: qwen3:8b
   external:
-    model: ${EXTERNAL_MODEL}
+    default: standard
+    tiers:                  # the local model picks a tier, never a model name
+      standard: anthropic/claude-haiku-5-5
+      advanced: anthropic/claude-opus-5-5
 
 routing:
   prefer_local: true
