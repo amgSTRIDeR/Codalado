@@ -45,6 +45,7 @@ External models never get direct shell or filesystem access.
 | `AGENTS.md` | Global agent rules (mounted from outside, read-only) |
 | `src/codalado/` | Application code |
 | `pyproject.toml`, `uv.lock`, `Makefile`, `tests/` | Python project metadata, locked dependencies and local quality checks |
+| `.env.example` | Template for the local, git-ignored `.env` (API keys and models for `real_llm` tests) |
 | `.claude/settings.json`, `.github/hooks/rtk-rewrite.json` | RTK hooks for Claude Code and Copilot |
 | `Dockerfile.dev`, `docker-compose.dev.yml`, `.devcontainer/` | Dev environment |
 | `.vscode/settings.json` | VS Code settings (Copilot terminal auto-approve rules) |
@@ -168,6 +169,10 @@ make test                 # pytest only
 - Keep `uv.lock` committed; update it with `uv lock` when dependency declarations change.
 - Unit and CI tests use **mock LLM clients**: no GPU, Ollama, network or API keys. Real-model tests are separate
   (a marker such as `@pytest.mark.real_llm`, skipped by default).
+- Keys and models for `real_llm` tests live in a local `.env` (copy `.env.example`; never committed). Load it only
+  for the command that needs it: `uv run --env-file .env pytest -m real_llm --force-enable-socket <test file>`.
+  Do not add it to `docker-compose.dev.yml` (`env_file:`): that would expose the key to every process in the
+  container, including AI agents. Agents must not read `.env`.
 - Every security feature comes with negative tests (refusal, path escape, invalid patch, secret in payload).
 - For comments: tests that the AST is preserved and add → remove is reversible.
 - Before finishing a task, `make check` must pass. Never claim something works without running the check.
