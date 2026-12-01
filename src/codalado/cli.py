@@ -8,6 +8,7 @@ from typing import Annotated
 import typer
 from rich.console import Console
 from rich.markdown import Markdown
+from rich.markup import escape
 from rich.table import Table
 
 from codalado import ollama
@@ -45,7 +46,7 @@ def _load_config_or_exit(ctx: typer.Context) -> LoadedConfig:
     try:
         return load_config(ctx.obj.config_path)
     except ConfigError as exc:
-        err_console.print(f"[red]Config error:[/red] {exc}")
+        err_console.print(f"[red]Config error:[/red] {escape(str(exc))}")
         raise typer.Exit(code=1) from exc
 
 
@@ -109,7 +110,8 @@ def doctor(ctx: typer.Context) -> None:
     table.add_column("Details")
     for result in results:
         status = "[green]OK[/green]" if result.ok else "[red]FAIL[/red]"
-        table.add_row(result.name, status, result.detail)
+        # Details carry config paths and error texts; keep them out of markup.
+        table.add_row(result.name, status, escape(result.detail))
     console.print(table)
 
     if not all(result.ok for result in results):
@@ -128,10 +130,10 @@ def ask(
     client = ollama.OllamaClient(local.model, timeout=local.timeout_s, think=local.think)
 
     try:
-        with err_console.status(f"Asking {local.model}..."):
+        with err_console.status(f"Asking {escape(local.model)}..."):
             reply = client.chat([{"role": "user", "content": question}])
     except ollama.OllamaError as exc:
-        err_console.print(f"[red]Local model error:[/red] {exc}")
+        err_console.print(f"[red]Local model error:[/red] {escape(str(exc))}")
         raise typer.Exit(code=1) from exc
 
     if not reply.content.strip():

@@ -76,3 +76,12 @@ def test_ask_rejects_empty_question(ollama_api) -> None:
 
     assert result.exit_code == 2
     assert not route.called
+
+
+def test_ask_prints_markup_in_errors_literally(ollama_api) -> None:
+    ollama_api.post("/api/chat").respond(status_code=500, json={"error": "[/red] boom"})
+
+    result = runner.invoke(app, ["ask", "hi"])
+
+    assert result.exit_code == 1
+    assert "[/red] boom" in result.stderr
