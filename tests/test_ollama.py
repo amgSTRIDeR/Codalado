@@ -106,6 +106,18 @@ def test_chat_reports_missing_model(ollama_api) -> None:
         ollama.chat(MODEL, MESSAGES)
 
 
+def test_chat_sends_response_schema_as_format(ollama_api) -> None:
+    schema = {"type": "object", "properties": {"answer": {"type": "string"}}}
+    route = ollama_api.post("/api/chat").respond(
+        json=_chat_response({"content": '{"answer": "yes"}'})
+    )
+
+    reply = ollama.OllamaClient(MODEL).chat(MESSAGES, response_schema=schema)
+
+    assert reply.content == '{"answer": "yes"}'
+    assert json.loads(route.calls.last.request.content)["format"] == schema
+
+
 def test_chat_passes_timeout_to_client(mocker) -> None:
     client_cls = mocker.patch("codalado.ollama.ollama.Client")
     client = client_cls.return_value.__enter__.return_value

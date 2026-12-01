@@ -4,15 +4,19 @@ import json
 
 import pytest
 
+from codalado.llm_base import ChatReply
 from codalado.router import (
     DEFAULT_TIER,
     MAX_PROMPT_CHARS,
     MIN_CONFIDENCE,
+    ROUTING_SYSTEM_PROMPT,
     Executor,
     ExternalTier,
     InvalidRouteRequestError,
+    ModelDecision,
     RouteRequest,
     TaskType,
+    make_local_decide,
     parse_decision,
     route,
 )
@@ -225,3 +229,40 @@ def test_invalid_model_decision_is_denied(raw: str) -> None:
     assert decision.task_type is None
     assert decision.confidence == 0.0
     assert decision.reason
+
+
+# --- local model adapter --------------------------------------------------------------
+
+
+class _FakeClient:
+    def __init__(self, content: str) -> None:
+        self.content = content
+        self.calls: list[tuple[list[dict[str, str]], dict]] = []
+
+    def chat(self, messages, *, response_schema) -> ChatReply:
+        self.calls.append((list(messages), dict(response_schema)))
+        return ChatReply(content=self.content, tool_calls=[])
+
+
+def test_local_decide_sends_prompt_with_decision_schema() -> None:
+    client = _FakeClient(_external_reply(tier="advanced"))
+    request = RouteRequest("Спроектируй миграцию монолита на микросервисы")
+
+    decision = route(request, make_local_decide(client))
+
+    [(messages, schema)] = client.calls
+    assert messages == [
+        {"role": "system", "content": ROUTING_SYSTEM_PROMPT},
+        {"role": "user", "content": request.prompt},
+    ]
+    assert schema == ModelDecision.model_json_schema()
+    assert decision.executor is Executor.EXTERNAL
+    assert decision.tier is ExternalTier.ADVANCED
+
+
+def test_local_decide_reply_is_still_validated() -> None:
+    client = _FakeClient("Sure! I think this is a chat request.")
+
+    decision = route(RouteRequest("привет"), make_local_decide(client))
+
+    assert decision.executor is Executor.DENY
