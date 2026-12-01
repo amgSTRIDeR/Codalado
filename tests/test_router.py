@@ -79,11 +79,14 @@ def test_several_matching_skills_defer_to_model() -> None:
 
     def decide(request: RouteRequest) -> str:
         calls.append(request)
-        return _model_reply()
+        return _model_reply(confidence=0.8)
 
-    route(RouteRequest("Проверь проект линтером и запусти тесты"), decide)
+    decision = route(RouteRequest("Проверь проект линтером и запусти тесты"), decide)
 
     assert len(calls) == 1
+    assert decision.executor is Executor.LOCAL
+    assert decision.task_type is TaskType.CHAT
+    assert decision.confidence == 0.8
 
 
 def test_test_generation_is_not_a_test_run_skill() -> None:
@@ -229,6 +232,14 @@ def test_invalid_model_decision_is_denied(raw: str) -> None:
     assert decision.task_type is None
     assert decision.confidence == 0.0
     assert decision.reason
+
+
+@pytest.mark.parametrize(
+    ("raw", "field"),
+    [(_model_reply(confidence=1.5), "confidence"), (_model_reply(executor="shell"), "executor")],
+)
+def test_denied_decision_names_the_invalid_field(raw: str, field: str) -> None:
+    assert f"invalid decision: {field}:" in parse_decision(raw).reason
 
 
 # --- local model adapter --------------------------------------------------------------
