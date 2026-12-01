@@ -5,9 +5,11 @@ import json
 import pytest
 
 from codalado.router import (
+    DEFAULT_TIER,
     MAX_PROMPT_CHARS,
     MIN_CONFIDENCE,
     Executor,
+    ExternalTier,
     InvalidRouteRequestError,
     RouteRequest,
     TaskType,
@@ -118,6 +120,41 @@ def test_confidence_at_threshold_is_accepted_and_below_is_denied() -> None:
 
     assert accepted.executor is Executor.LOCAL
     assert denied.executor is Executor.DENY
+
+
+def _external_reply(**fields: object) -> str:
+    return _model_reply(executor="external", task_type="complex", **fields)
+
+
+def test_external_decision_keeps_valid_tier() -> None:
+    decision = parse_decision(_external_reply(tier="advanced"))
+
+    assert decision.executor is Executor.EXTERNAL
+    assert decision.tier is ExternalTier.ADVANCED
+
+
+@pytest.mark.parametrize(
+    "tier",
+    [None, "premium", "ADVANCED", "", 1, ["advanced"], {"name": "advanced"}],
+    ids=["null", "unknown", "wrong-case", "empty", "int", "list", "object"],
+)
+def test_invalid_tier_falls_back_to_default(tier: object) -> None:
+    decision = parse_decision(_external_reply(tier=tier))
+
+    assert decision.executor is Executor.EXTERNAL
+    assert decision.tier is DEFAULT_TIER is ExternalTier.STANDARD
+
+
+def test_missing_tier_falls_back_to_default() -> None:
+    assert parse_decision(_external_reply()).tier is DEFAULT_TIER
+
+
+def test_tier_is_dropped_for_non_external_decisions() -> None:
+    local = parse_decision(_model_reply(tier="advanced"))
+    skill = route(RouteRequest("запусти тесты"), _must_not_call)
+
+    assert local.tier is None
+    assert skill.tier is None
 
 
 def test_integer_confidence_is_accepted() -> None:

@@ -16,7 +16,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 MAX_PROMPT_CHARS = 20_000
 MIN_CONFIDENCE = 0.7
@@ -36,6 +36,18 @@ class TaskType(StrEnum):
     CHAT = "chat"
     EXPLAIN = "explain"
     COMPLEX = "complex"
+
+
+class ExternalTier(StrEnum):
+    """Abstract external model level; the config maps it to a model (MVP plan §8)."""
+
+    STANDARD = "standard"
+    ADVANCED = "advanced"
+
+
+# The cheap tier: used when the model gives no tier or an invalid one.
+DEFAULT_TIER = ExternalTier.STANDARD
+_TIER_VALUES = frozenset(tier.value for tier in ExternalTier)
 
 
 # The only executor allowed for each task type; a model decision that disagrees is denied.
@@ -76,6 +88,7 @@ class RouteDecision:
     task_type: TaskType | None
     confidence: float
     reason: str
+    tier: ExternalTier | None = None  # set only for Executor.EXTERNAL
 
 
 class ModelDecision(BaseModel):
@@ -88,6 +101,14 @@ class ModelDecision(BaseModel):
     # strict: true/false and numeric strings are not confidence values.
     confidence: float = Field(strict=True, ge=0.0, le=1.0)
     reason: str = Field(default="", strict=True)
+    tier: ExternalTier = DEFAULT_TIER
+
+    @field_validator("tier", mode="before")
+    @classmethod
+    def _invalid_tier_is_default(cls, value: object) -> object:
+        # Unlike the other fields, an invalid tier is not denied: it falls back to the
+        # cheap default, and the user can still change the tier before approving.
+        return value if isinstance(value, str) and value in _TIER_VALUES else DEFAULT_TIER
 
 
 def _deny(reason: str) -> RouteDecision:
@@ -141,8 +162,9 @@ def parse_decision(raw: str) -> RouteDecision:
         )
     if decision.confidence < MIN_CONFIDENCE:
         return _deny(f"confidence {decision.confidence} is below {MIN_CONFIDENCE}")
+    tier = decision.tier if decision.executor is Executor.EXTERNAL else None
     return RouteDecision(
-        decision.executor, decision.task_type, decision.confidence, decision.reason
+        decision.executor, decision.task_type, decision.confidence, decision.reason, tier
     )
 
 
