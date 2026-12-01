@@ -20,7 +20,8 @@ External models never get direct shell or filesystem access.
 ## 2. Current status (important)
 
 - The project is in **early MVP development**. Implemented so far: `codalado doctor` (Python, config, Ollama and local model checks),
-  `codalado ask` (one question to the local model), configuration (`codalado.config`: optional `config.yaml`,
+  `codalado ask` (one question to the local model), `codalado chat` (local model, in-memory history via
+  `codalado.session.ChatSession`, `/exit` only, no streaming), configuration (`codalado.config`: optional `config.yaml`,
   `models.local` section only),
   the Ollama client (`codalado.ollama`: model list, non-streaming chat with native tool calls, timeouts and
   error mapping, `OllamaClient`), the LiteLLM boundary (`codalado.llm`: error mapping, `ExternalClient` without
@@ -107,7 +108,7 @@ User/CLI → Orchestrator → Task Router ─┬─ Skill Engine (deterministic 
 | Security | Path restrictions, secret scanning, approvals, execution isolation |
 | Usage Tracker | Pre-request token/cost estimation, actual usage after the request |
 
-Current layout: flat modules in `src/codalado/` (`cli.py`, `config.py`, `ollama.py`, `llm.py`, `llm_base.py`), tests in `tests/`, CLI entry point
+Current layout: flat modules in `src/codalado/` (`cli.py`, `config.py`, `session.py`, `ollama.py`, `llm.py`, `llm_base.py`), tests in `tests/`, CLI entry point
 `codalado` declared in `pyproject.toml`. Splitting into `src/codalado/<module>/` packages is still only a suggestion.
 
 ## 5. Planned CLI

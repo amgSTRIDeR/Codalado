@@ -2,7 +2,7 @@
 
 A local-first AI coding assistant that routes everyday development tasks to a local LLM or deterministic tools and delegates complex requests to external LLMs when needed.
 
-**Project status:** MVP in development (`v0.1.0`). Implemented so far: `codalado doctor`, `codalado ask` (one question to the local model) and reading `config.yaml`. The rest of this README describes the target design and CLI; other commands, installation steps, and features below are not yet implemented.
+**Project status:** MVP in development (`v0.1.0`). Implemented so far: `codalado doctor`, `codalado ask` (one question to the local model), `codalado chat` (interactive chat with the local model, history kept in memory) and reading `config.yaml`. The rest of this README describes the target design and CLI; other commands, installation steps, and features below are not yet implemented.
 
 ## Motivation
 
@@ -165,7 +165,8 @@ The Ollama address is not part of the config: it comes from `OLLAMA_HOST` (defau
 Run commands from the target Git repository once Codalado is installed and available on `PATH`. During development, use `uv run codalado` from the Codalado source environment; the target project directory must be supplied or selected appropriately.
 
 Implemented now: `doctor` (runtime, config, Ollama and local model checks), `ask` (local model only, no session
-context) and the global `--config PATH` option. The other commands are planned.
+context), `chat` (local model only; history kept in memory for the session; `/exit` or Ctrl-D to leave; no
+streaming yet) and the global `--config PATH` option. The other commands are planned.
 
 | Command | Description |
 | --- | --- |

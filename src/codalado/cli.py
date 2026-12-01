@@ -13,6 +13,8 @@ from rich.table import Table
 
 from codalado import ollama
 from codalado.config import ConfigError, LoadedConfig, load_config
+from codalado.llm_base import LLMError
+from codalado.session import ChatSession
 
 MIN_PYTHON = (3, 15)
 
@@ -140,3 +142,44 @@ def ask(
         err_console.print("[red]Local model returned an empty answer.[/red]")
         raise typer.Exit(code=1)
     console.print(Markdown(reply.content))
+
+
+CHAT_COMMANDS = {"/exit": "end the session"}
+
+
+@app.command()
+def chat(ctx: typer.Context) -> None:
+    """Start an interactive chat with the local model (history kept in memory)."""
+    local = _load_config_or_exit(ctx).config.models.local
+    client = ollama.OllamaClient(local.model, timeout=local.timeout_s, think=local.think)
+    session = ChatSession(client)
+    commands = ", ".join(f"{name} ({help_text})" for name, help_text in CHAT_COMMANDS.items())
+    console.print(
+        f"Chat with [bold]{escape(local.model)}[/bold]. Commands: {commands}. Ctrl-D also exits."
+    )
+
+    while True:
+        try:
+            text = console.input("[bold cyan]> [/bold cyan]").strip()
+        except (EOFError, KeyboardInterrupt):
+            console.print()
+            break
+        if not text:
+            continue
+        if text.startswith("/"):
+            if text == "/exit":
+                break
+            command = escape(text.split()[0])
+            err_console.print(f"[red]Unknown command {command}.[/red] Available: {commands}")
+            continue
+
+        try:
+            with err_console.status(f"Asking {escape(local.model)}..."):
+                reply = session.send(text)
+        except KeyboardInterrupt:
+            err_console.print("[yellow]Request cancelled.[/yellow]")
+            continue
+        except LLMError as exc:
+            err_console.print(f"[red]Local model error:[/red] {escape(str(exc))}")
+            continue
+        console.print(Markdown(reply.content))
