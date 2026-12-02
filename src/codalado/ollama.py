@@ -68,6 +68,7 @@ def chat(
     tools: Sequence[Mapping[str, Any]] | None = None,
     timeout: float = DEFAULT_CHAT_TIMEOUT_S,
     think: bool | None = None,
+    response_schema: Mapping[str, Any] | None = None,
 ) -> ChatReply:
     """Send a non-streaming chat request. Raises ``OllamaError`` on failure.
 
@@ -77,9 +78,14 @@ def chat(
 
     ``think`` toggles the reasoning mode of thinking models; ``None`` leaves
     the server default. Reasoning text is not part of the reply.
+
+    ``response_schema`` is a JSON schema that constrains ``content`` (Ollama
+    structured outputs). The reply is still untrusted and must be validated.
     """
     with _client(timeout) as client:
-        response = client.chat(model=model, messages=messages, tools=tools, think=think)
+        response = client.chat(
+            model=model, messages=messages, tools=tools, think=think, format=response_schema
+        )
     message = response.message
     tool_calls = [
         ToolCall(name=call.function.name, arguments=dict(call.function.arguments))
@@ -102,5 +108,13 @@ class OllamaClient:
         self,
         messages: Sequence[Mapping[str, Any]],
         tools: Sequence[Mapping[str, Any]] | None = None,
+        response_schema: Mapping[str, Any] | None = None,
     ) -> ChatReply:
-        return chat(self.model, messages, tools=tools, timeout=self.timeout, think=self.think)
+        return chat(
+            self.model,
+            messages,
+            tools=tools,
+            timeout=self.timeout,
+            think=self.think,
+            response_schema=response_schema,
+        )

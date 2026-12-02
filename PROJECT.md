@@ -25,7 +25,9 @@ External models never get direct shell or filesystem access.
   `models.local` section only),
   the Ollama client (`codalado.ollama`: model list, non-streaming chat with native tool calls, timeouts and
   error mapping, `OllamaClient`), the LiteLLM boundary (`codalado.llm`: error mapping, `ExternalClient` without
-  tools), the common client interface (`codalado.llm_base`: `ChatClient`, `ChatReply`, `LLMError`) and offline
+  tools), the common client interface (`codalado.llm_base`: `ChatClient`, `ChatReply`, `LLMError`), the Task
+  Router (`codalado.router`: skill rules, validated local-model decision with external `tier`, Ollama `decide`
+  adapter with structured outputs; not wired into the CLI yet, see `docs/specs/01-core-module.md`) and offline
   test fixtures. Nothing in the CLI calls the external client yet: that waits for the External Gateway.
 - Tool calling check (01.12.2026): `qwen3:8b` returned a native `tool_calls` entry in a single run of
   `tests/test_ollama_real.py`. Reliability across many prompts has not been measured yet.
@@ -109,7 +111,7 @@ User/CLI → Orchestrator → Task Router ─┬─ Skill Engine (deterministic 
 | Security | Path restrictions, secret scanning, approvals (including before running generated code), temporary project copies |
 | Usage Tracker | Pre-request token/cost estimation, actual usage after the request |
 
-Current layout: flat modules in `src/codalado/` (`cli.py`, `config.py`, `session.py`, `ollama.py`, `llm.py`, `llm_base.py`), tests in `tests/`, CLI entry point
+Current layout: flat modules in `src/codalado/` (`cli.py`, `config.py`, `session.py`, `ollama.py`, `llm.py`, `llm_base.py`, `router.py`), tests in `tests/`, CLI entry point
 `codalado` declared in `pyproject.toml`. Splitting into `src/codalado/<module>/` packages is still only a suggestion.
 
 ## 5. Planned CLI
