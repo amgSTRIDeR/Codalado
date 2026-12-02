@@ -122,21 +122,33 @@ def _deny(reason: str) -> RouteDecision:
 # is deliberately not a TEST skill request.
 # A run/show verb must precede the tool name in the same sentence, so questions such as
 # "почему линтер ругается?" or "что делает git diff?" go to the model instead.
-_RUN_OR_SHOW = r"\b(?:запусти|прогони|проверь|покажи|выведи|run|check|show)\b[^.?!\n]{0,40}?"
+_SAME_SENTENCE = r"[^.?!\n]{0,40}?"
+_RUN_OR_SHOW = r"\b(?:запусти|прогони|проверь|покажи|выведи|run|check|show)\b" + _SAME_SENTENCE
+# Running tests executes project code, so only verbs that mean "run" qualify:
+# "покажи тесты" (show the test files) is not a test run.
+_RUN = r"\b(?:запусти\w*|прогони\w*|run)\b" + _SAME_SENTENCE
+
+
+def _rule(verbs: str, tool: str, bare_command: str) -> re.Pattern[str]:
+    """A verb followed by the tool, or a prompt that is just the bare command.
+
+    A bare command typed as in a terminal ("git status", "pytest") is unambiguous;
+    with arguments or punctuation ("pytest -k x", "pytest?") it goes to the model.
+    """
+    return re.compile(rf"{verbs}(?:{tool})|\A\s*(?:{bare_command})\s*\Z", re.IGNORECASE)
+
 
 _SKILL_RULES: tuple[tuple[TaskType, re.Pattern[str]], ...] = (
     (
         TaskType.GIT,
-        re.compile(
-            _RUN_OR_SHOW + r"(?:\bgit\s+(?:status|diff)\b|\bстатус\w*\s+репозитор)",
-            re.IGNORECASE,
+        _rule(
+            _RUN_OR_SHOW,
+            r"\bgit\s+(?:status|diff)\b|\bстатус\w*\s+репозитор",
+            r"git\s+(?:status|diff)",
         ),
     ),
-    (TaskType.LINT, re.compile(_RUN_OR_SHOW + r"(?:\bruff\b|\blint|\bлинт)", re.IGNORECASE)),
-    (
-        TaskType.TEST,
-        re.compile(r"\bpytest\b|\brun\s+(the\s+)?tests?\b|\bзапусти\w*\s+тест", re.IGNORECASE),
-    ),
+    (TaskType.LINT, _rule(_RUN_OR_SHOW, r"\bruff\b|\blint|\bлинт", r"ruff(?:\s+check)?")),
+    (TaskType.TEST, _rule(_RUN, r"\bpytest\b|\btests?\b|\bтест", r"pytest")),
 )
 
 

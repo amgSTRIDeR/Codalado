@@ -16,14 +16,31 @@ deselected by default; run them with
 """
 
 import os
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
 import respx
+from hypothesis import settings
+from hypothesis.database import DirectoryBasedExampleDatabase
 
 # litellm downloads its model price map on import unless told not to.
 os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
+
+# Property-based tests: at least 200 generated examples per test.
+# The example database path is absolute because ``_isolate_environment`` changes
+# the working directory, which would otherwise scatter it across tmp dirs.
+# On CI the run is derandomized so a red build is reproducible and never flaky.
+settings.register_profile(
+    "default",
+    max_examples=200,
+    database=DirectoryBasedExampleDatabase(
+        Path(__file__).resolve().parent.parent / ".hypothesis" / "examples"
+    ),
+)
+settings.register_profile("ci", max_examples=200, derandomize=True, database=None)
+settings.load_profile("ci" if os.environ.get("CI") else "default")
 
 TEST_OLLAMA_URL = "http://ollama.test:11434"
 # Captured before ``_isolate_environment`` overrides it, for ``real_ollama``.

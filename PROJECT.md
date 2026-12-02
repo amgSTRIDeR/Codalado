@@ -183,6 +183,9 @@ make test                 # pytest only
   for the command that needs it: `uv run --env-file .env pytest -m real_llm --force-enable-socket <test file>`.
   Do not add it to `docker-compose.dev.yml` (`env_file:`): that would expose the key to every process in the
   container, including AI agents. Agents must not read `.env`.
+- Invariants of core logic are covered by property-based tests (Hypothesis; profiles in
+  `tests/conftest.py`: 200 examples, derandomized when `CI` is set). Pin every counterexample
+  the generator finds as an explicit regression test and fix the root cause.
 - Every security feature comes with negative tests (refusal, path escape, invalid patch, secret in payload).
 - For comments: tests that the syntax tree is preserved and add → remove is reversible.
 - Before finishing a task, `make check` must pass. Never claim something works without running the check.

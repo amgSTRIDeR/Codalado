@@ -79,11 +79,14 @@ def test_several_matching_skills_defer_to_model() -> None:
 
     def decide(request: RouteRequest) -> str:
         calls.append(request)
-        return _model_reply()
+        return _model_reply(confidence=0.8)
 
-    route(RouteRequest("Проверь проект линтером и запусти тесты"), decide)
+    decision = route(RouteRequest("Проверь проект линтером и запусти тесты"), decide)
 
     assert len(calls) == 1
+    assert decision.executor is Executor.LOCAL
+    assert decision.task_type is TaskType.CHAT
+    assert decision.confidence == 0.8
 
 
 def test_test_generation_is_not_a_test_run_skill() -> None:
@@ -106,6 +109,61 @@ def test_test_generation_is_not_a_test_run_skill() -> None:
     ],
 )
 def test_tool_mention_without_run_verb_defers_to_model(prompt: str) -> None:
+    calls: list[RouteRequest] = []
+
+    def decide(request: RouteRequest) -> str:
+        calls.append(request)
+        return _model_reply(task_type="explain")
+
+    decision = route(RouteRequest(prompt), decide)
+
+    assert len(calls) == 1
+    assert decision.executor is Executor.LOCAL
+
+
+# Regression: counterexamples found by tests/test_router_properties.py.
+@pytest.mark.parametrize(
+    "prompt",
+    ["запусти tests", "прогони тесты", "run all tests", "run pytest", "запустите все тесты"],
+)
+def test_run_verb_before_any_test_wording_runs_tests(prompt: str) -> None:
+    decision = route(RouteRequest(prompt), _must_not_call)
+
+    assert decision.executor is Executor.SKILL
+    assert decision.task_type is TaskType.TEST
+
+
+@pytest.mark.parametrize(
+    ("prompt", "task_type"),
+    [
+        ("pytest", TaskType.TEST),
+        ("  PyTest \n", TaskType.TEST),
+        ("git status", TaskType.GIT),
+        ("git   diff", TaskType.GIT),
+        ("ruff", TaskType.LINT),
+        ("ruff check", TaskType.LINT),
+    ],
+)
+def test_bare_command_is_routed_without_model(prompt: str, task_type: TaskType) -> None:
+    decision = route(RouteRequest(prompt), _must_not_call)
+
+    assert decision.executor is Executor.SKILL
+    assert decision.task_type is task_type
+
+
+@pytest.mark.parametrize(
+    "prompt",
+    [
+        "pytest?",
+        "pytest -k cart",
+        "git status --short",
+        "ruff.",
+        "что такое pytest?",
+        "напиши тесты на pytest",
+        "покажи тесты для cart.py",
+    ],
+)
+def test_test_mention_without_run_verb_defers_to_model(prompt: str) -> None:
     calls: list[RouteRequest] = []
 
     def decide(request: RouteRequest) -> str:
@@ -229,6 +287,14 @@ def test_invalid_model_decision_is_denied(raw: str) -> None:
     assert decision.task_type is None
     assert decision.confidence == 0.0
     assert decision.reason
+
+
+@pytest.mark.parametrize(
+    ("raw", "field"),
+    [(_model_reply(confidence=1.5), "confidence"), (_model_reply(executor="shell"), "executor")],
+)
+def test_denied_decision_names_the_invalid_field(raw: str, field: str) -> None:
+    assert f"invalid decision: {field}:" in parse_decision(raw).reason
 
 
 # --- local model adapter --------------------------------------------------------------
