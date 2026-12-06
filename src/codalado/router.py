@@ -123,10 +123,14 @@ def _deny(reason: str) -> RouteDecision:
 # A run/show verb must precede the tool name in the same sentence, so questions such as
 # "почему линтер ругается?" or "что делает git diff?" go to the model instead.
 _SAME_SENTENCE = r"[^.?!\n]{0,40}?"
-_RUN_OR_SHOW = r"\b(?:запусти|прогони|проверь|покажи|выведи|run|check|show)\b" + _SAME_SENTENCE
+# Russian verbs count only in the plain or polite imperative ("покажи", "покажите"):
+# past tense and infinitive ("запустил тесты…", "как запустить тесты?") describe or ask.
+_RUN_OR_SHOW = (
+    r"\b(?:(?:запусти|прогони|проверь|покажи|выведи)(?:те)?|run|check|show)\b" + _SAME_SENTENCE
+)
 # Running tests executes project code, so only verbs that mean "run" qualify:
 # "покажи тесты" (show the test files) is not a test run.
-_RUN = r"\b(?:запусти\w*|прогони\w*|run)\b" + _SAME_SENTENCE
+_RUN = r"\b(?:(?:запусти|прогони)(?:те)?|run)\b" + _SAME_SENTENCE
 
 
 def _rule(verbs: str, tool: str, bare_command: str) -> re.Pattern[str]:
