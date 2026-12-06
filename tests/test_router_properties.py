@@ -133,9 +133,14 @@ def test_reply_is_accepted_exactly_when_the_spec_allows_it(fields: dict[str, obj
 # --- invariant 2: skill rules need a run/show verb ------------------------------------
 
 # Verbs that ask to run or show a tool (spec 01, implementation step 2).
-_RUN_OR_SHOW_VERBS = ["запусти", "прогони", "проверь", "покажи", "выведи", "run", "check", "show"]
+_RU_RUN_OR_SHOW_VERBS = ["запусти", "прогони", "проверь", "покажи", "выведи"]
+_RU_RUN_VERBS = ["запусти", "прогони"]
+# Russian verbs count in the plain and the polite imperative ("покажи", "покажите").
+_RUN_OR_SHOW_VERBS = [
+    *_RU_RUN_OR_SHOW_VERBS, *(verb + "те" for verb in _RU_RUN_OR_SHOW_VERBS), "run", "check", "show"
+]
 # Running tests executes project code, so only verbs that mean "run" qualify.
-_RUN_VERBS = ["запусти", "прогони", "run"]
+_RUN_VERBS = [*_RU_RUN_VERBS, *(verb + "те" for verb in _RU_RUN_VERBS), "run"]
 
 _TOOLS: dict[TaskType, list[str]] = {
     TaskType.GIT: ["git status", "git diff", "статус репозитория"],
@@ -150,9 +155,11 @@ _VERBS_FOR: dict[TaskType, list[str]] = {
 
 # Words that are neither verbs nor tool names.
 _FILLER_WORDS = ["все", "мои", "пожалуйста", "проекта", "all", "the", "unit", "please", "my"]
-# Question and generation words: no run/show verb among them.
+# Question and generation words: no run/show verb among them. Past tense and infinitive
+# forms of the run/show verbs describe or ask, so they are not requests either.
 _OTHER_WORDS = [
     "что", "такое", "почему", "как", "объясни", "напиши", "сгенерируй", "настрой",
+    "запустил", "запустить", "прогнал", "проверить", "показал", "вывести",
     "what", "is", "how", "explain", "write", "generate", "for", "cart.py", "на", "для",
 ]  # fmt: skip
 

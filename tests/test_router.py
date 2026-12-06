@@ -45,6 +45,10 @@ def _model_reply(**fields: object) -> str:
         ("run ruff on src", TaskType.LINT),
         ("запусти тесты", TaskType.TEST),
         ("run the tests", TaskType.TEST),
+        ("покажите git status", TaskType.GIT),
+        ("выведите git diff", TaskType.GIT),
+        ("проверьте код линтером", TaskType.LINT),
+        ("прогоните тесты", TaskType.TEST),
     ],
 )
 def test_single_skill_request_is_routed_without_model(prompt: str, task_type: TaskType) -> None:
@@ -161,6 +165,12 @@ def test_bare_command_is_routed_without_model(prompt: str, task_type: TaskType) 
         "что такое pytest?",
         "напиши тесты на pytest",
         "покажи тесты для cart.py",
+        "покажите тесты для cart.py",
+        # Only the imperative (plain or polite) is a request; past tense and
+        # infinitive usually describe or ask ("как запустить тесты?").
+        "я запустил тесты, а они упали",
+        "как запустить тесты?",
+        "как прогнать тесты?",
     ],
 )
 def test_test_mention_without_run_verb_defers_to_model(prompt: str) -> None:

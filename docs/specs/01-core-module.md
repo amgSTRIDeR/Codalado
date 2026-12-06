@@ -99,9 +99,12 @@ the router does not pick one. It asks the local model, which can plan several to
    For `git` and `lint`, a run/show verb (`запусти`, `прогони`, `проверь`, `покажи`, `выведи`,
    `run`, `check`, `show`) must precede the tool name in the same sentence and at most 40
    characters before it, so questions such as "что делает git diff?" go to the local model.
-   Running tests executes project code, so `test` needs a verb that means *run* (`запусти…`,
-   `прогони…`, `run`) before `pytest`, `test(s)` or `тест…` under the same conditions:
+   Running tests executes project code, so `test` needs a verb that means *run* (`запусти`,
+   `прогони`, `run`) before `pytest`, `test(s)` or `тест…` under the same conditions:
    "что такое pytest?", "покажи тесты" and "напиши тесты на pytest" go to the model.
+   Russian verbs count in the plain or polite imperative only ("покажи"/"покажите",
+   "запусти"/"запустите"): past tense and infinitive describe or ask ("я запустил тесты, а они
+   упали", "как запустить тесты?") and go to the model.
    A prompt that is just a bare command, typed as in a terminal (`git status`, `git diff`,
    `ruff`, `ruff check`, `pytest`; any case, surrounding whitespace), is unambiguous and routes
    to its skill without the model. With arguments or punctuation ("pytest -k x", "pytest?") it

@@ -183,9 +183,21 @@ make test                 # pytest only
   for the command that needs it: `uv run --env-file .env pytest -m real_llm --force-enable-socket <test file>`.
   Do not add it to `docker-compose.dev.yml` (`env_file:`): that would expose the key to every process in the
   container, including AI agents. Agents must not read `.env`.
+- **Test-driven development.** Write code test-first:
+  1. Red: add a test for the new behavior or the bug through the module's public API and run
+     it; it must fail for the expected reason (not an import or syntax error).
+  2. Green: write the smallest change that makes it pass.
+  3. Refactor with the tests green, then run `make check`.
+  For a bug, the failing test reproduces it before the fix and stays as a regression test; fix
+  the root cause, never mask the symptom.
 - Invariants of core logic are covered by property-based tests (Hypothesis; profiles in
   `tests/conftest.py`: 200 examples, derandomized when `CI` is set). Pin every counterexample
-  the generator finds as an explicit regression test and fix the root cause.
+  the generator finds as an explicit regression test.
+- Agents are authorized to run `make check`, `make test` and `uv run --no-sync pytest <path>`
+  (offline tests only) for this cycle without asking. `real_llm` tests, network access and
+  dependency changes still need explicit approval.
+- TDD does not apply to docs, configuration, prompt wording and exploratory spikes; a spike's
+  code is rewritten test-first before it is committed.
 - Every security feature comes with negative tests (refusal, path escape, invalid patch, secret in payload).
 - For comments: tests that the syntax tree is preserved and add → remove is reversible.
 - Before finishing a task, `make check` must pass. Never claim something works without running the check.
@@ -252,6 +264,6 @@ chat messages and files read by built-in tools are not compressed.
 3. Write typed code (type hints, Pydantic models for external data and model responses), with clear errors and
    timeouts for every external call and subprocess.
 4. `subprocess` only with an argument list, no `shell=True`, with a timeout and a `cwd` inside the workspace.
-5. Add tests together with code; mock anything LLM-dependent.
+5. Work test-first (§7): a failing test before the code; mock anything LLM-dependent.
 6. Never invent results, benchmarks or status. If something is unverified, say so.
 7. If a security feature cannot be finished, explicitly disable it or document it as a limitation — never bypass the checks.
