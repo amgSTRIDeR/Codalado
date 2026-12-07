@@ -22,7 +22,9 @@ DEFAULT_LOCAL_MODEL = "qwen3:8b"
 
 
 class _Strict(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    # hide_input_in_errors: a secret pasted into config.yaml by mistake must not be
+    # echoed by the validation error that rejects it.
+    model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
 
 
 class LocalModelConfig(_Strict):

@@ -23,6 +23,7 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     "hypothesis>=6.170.27",
+    "import-linter>=2.17",
     "pytest>=9.2",
     "pytest-mock>=3.17",
     "pytest-socket>=0.8",
@@ -38,7 +39,57 @@ target-version = "py315"
 line-length = 100
 
 [tool.ruff.lint]
-select = ["E", "F", "I"]
+# S: flake8-bandit security rules (SAST): shell=True, eval, pickle, hardcoded secrets...
+select = ["E", "F", "I", "S"]
+
+[tool.ruff.lint.per-file-ignores]
+# pytest checks results with plain assert; every other security rule still applies.
+"tests/**" = ["S101"]
+
+# Architecture fitness functions (docs/adr/0001-architecture-and-ai-boundary.md).
+# Run with `make arch`; part of `make check`. Add every new module to a layer.
+[tool.importlinter]
+root_package = "codalado"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+id = "layers"
+name = "Layers: composition root > adapters > domain > ports"
+type = "layers"
+containers = ["codalado"]
+# Higher layers may import lower ones, never the reverse. "|" marks independent
+# siblings: the Ollama and LiteLLM adapters must not import each other.
+layers = [
+    "__main__",
+    "cli",
+    "config",
+    "ollama | llm",
+    "router | session | security",
+    "llm_base",
+]
+
+[[tool.importlinter.contracts]]
+id = "domain-isolation"
+name = "Domain and ports must not depend on LLM SDKs, adapters or the CLI"
+type = "forbidden"
+source_modules = [
+    "codalado.router",
+    "codalado.session",
+    "codalado.security",
+    "codalado.llm_base",
+]
+forbidden_modules = [
+    "codalado.cli",
+    "codalado.config",
+    "codalado.ollama",
+    "codalado.llm",
+    "ollama",
+    "litellm",
+    "httpx",
+    "typer",
+    "rich",
+    "yaml",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -267,7 +267,7 @@ Future scope: persistent history, RAG over documentation, IDE integration, local
 make check
 ```
 
-`make check` runs Ruff and pytest; `make lint` and `make test` run them separately. CI will use mock LLM clients so tests do not require a GPU or paid API credentials. Real-model checks will be separate. Evaluation will use a reproducible task set to measure routing accuracy, successful local task resolution, external API costs, token usage, latency, and patch/test success. No benchmark results are claimed before measurements are collected.
+`make check` runs Ruff (including its `S` security rules), import-linter architecture contracts (see `docs/adr/`) and pytest; `make lint`, `make arch` and `make test` run them separately. CI will use mock LLM clients so tests do not require a GPU or paid API credentials. Real-model checks will be separate. Evaluation will use a reproducible task set to measure routing accuracy, successful local task resolution, external API costs, token usage, latency, and patch/test success. No benchmark results are claimed before measurements are collected.
 
 ## Project plans
 
