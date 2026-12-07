@@ -5,7 +5,7 @@ import pytest
 from litellm import exceptions as litellm_errors
 
 from codalado import llm, ollama
-from codalado.llm_base import ChatReply, LLMError
+from codalado.llm_base import ChatReply, LLMError, Usage
 
 MESSAGES = [{"role": "user", "content": "hi"}]
 
@@ -86,16 +86,120 @@ def test_complete_returns_empty_string_for_missing_content(fake_llm) -> None:
     assert llm.complete("openai/test-model", MESSAGES) == ""
 
 
-def test_external_client_returns_reply_without_tool_calls(fake_llm) -> None:
-    fake_llm.reply = "hello"
-    client = llm.ExternalClient("openai/test-model", timeout=5.0)
+PRICES = {"input_cost_per_token": 1e-6, "output_cost_per_token": 5e-6}
 
-    assert client.chat(MESSAGES) == ChatReply(content="hello", tool_calls=[])
-    fake_llm.assert_called_once_with(model="openai/test-model", messages=MESSAGES, timeout=5.0)
+
+@pytest.fixture
+def priced_model(mocker):
+    """Every model costs ``PRICES``, independent of LiteLLM's price table."""
+    return mocker.patch("codalado.llm._litellm_model_info", return_value=PRICES)
+
+
+def test_external_client_returns_reply_with_usage(fake_llm, priced_model) -> None:
+    fake_llm.reply = "hello"
+    fake_llm.usage = (12, 3)
+    client = llm.ExternalClient("openai/test-model", max_tokens=256, timeout=5.0)
+
+    reply = client.chat(MESSAGES)
+
+    assert reply.content == "hello"
+    assert reply.tool_calls == []
+    assert reply.usage is not None
+    assert (reply.usage.input_tokens, reply.usage.output_tokens) == (12, 3)
+    assert reply.usage.cost_usd == pytest.approx(12 * 1e-6 + 3 * 5e-6)
+    # max_tokens is what makes the pre-request cost estimate an upper bound.
+    fake_llm.assert_called_once_with(
+        model="openai/test-model", messages=MESSAGES, timeout=5.0, max_tokens=256
+    )
+    priced_model.assert_called_with("openai/test-model")
+
+
+def test_external_client_requires_max_tokens() -> None:
+    with pytest.raises(TypeError):
+        llm.ExternalClient("openai/test-model")  # type: ignore[call-arg]
+
+
+def test_external_client_usage_cost_is_unknown_for_unpriced_model(fake_llm) -> None:
+    client = llm.ExternalClient("unknown-provider/no-such-model", max_tokens=16)
+
+    reply = client.chat(MESSAGES)
+
+    assert reply.usage == Usage(input_tokens=12, output_tokens=3, cost_usd=None)
+
+
+def test_external_client_usage_is_none_when_the_provider_reports_none(fake_llm) -> None:
+    fake_llm.usage = None
+    client = llm.ExternalClient("openai/test-model", max_tokens=16)
+
+    assert client.chat(MESSAGES) == ChatReply(content="fake reply", tool_calls=[], usage=None)
+
+
+def test_external_client_wraps_and_redacts_provider_errors(fake_llm, monkeypatch) -> None:
+    key = "corp-gateway-" + "9e8d7c6b5a"
+    monkeypatch.setenv("CORP_LLM_API_KEY", key)
+    fake_llm.side_effect = litellm_errors.AuthenticationError(
+        f"bad key {key}", llm_provider="p", model="m"
+    )
+    client = llm.ExternalClient("openai/test-model", max_tokens=16)
+
+    with pytest.raises(llm.ExternalLLMError) as caught:
+        client.chat(MESSAGES)
+
+    assert key not in "".join(traceback.format_exception(caught.value))
+
+
+def test_estimator_bounds_cost_by_input_and_max_output_tokens(priced_model) -> None:
+    estimate = llm.LiteLLMEstimator().estimate("openai/test-model", MESSAGES, 100)
+
+    assert estimate.input_tokens > 0
+    assert estimate.max_output_tokens == 100
+    assert estimate.max_cost_usd == pytest.approx(estimate.input_tokens * 1e-6 + 100 * 5e-6)
+
+
+def test_estimator_counts_more_tokens_for_longer_messages(priced_model) -> None:
+    estimator = llm.LiteLLMEstimator()
+    long_messages = [{"role": "user", "content": "hi " * 200}]
+
+    short = estimator.estimate("openai/test-model", MESSAGES, 10)
+    long = estimator.estimate("openai/test-model", long_messages, 10)
+
+    assert long.input_tokens > short.input_tokens
+
+
+def test_estimator_price_is_unknown_for_unpriced_model() -> None:
+    estimate = llm.LiteLLMEstimator().estimate("unknown-provider/no-such-model", MESSAGES, 10)
+
+    assert estimate.input_tokens > 0
+    assert estimate.max_cost_usd is None
+
+
+@pytest.mark.parametrize(
+    "info",
+    [
+        {"input_cost_per_token": None, "output_cost_per_token": 5e-6},
+        {"input_cost_per_token": 1e-6, "output_cost_per_token": None},
+        {},
+    ],
+    ids=["no-input-price", "no-output-price", "no-prices"],
+)
+def test_estimator_price_is_unknown_when_a_price_is_missing(mocker, info) -> None:
+    mocker.patch("codalado.llm._litellm_model_info", return_value=info)
+
+    estimate = llm.LiteLLMEstimator().estimate("openai/test-model", MESSAGES, 10)
+
+    assert estimate.max_cost_usd is None
+
+
+def test_estimator_uses_litellm_price_table_offline() -> None:
+    # The bundled price map is used (LITELLM_LOCAL_MODEL_COST_MAP), not the network.
+    estimate = llm.LiteLLMEstimator().estimate("anthropic/claude-haiku-4-5", MESSAGES, 10)
+
+    assert estimate.max_cost_usd is not None
+    assert estimate.max_cost_usd > 0
 
 
 def test_external_client_does_not_accept_tools(fake_llm) -> None:
-    client = llm.ExternalClient("openai/test-model")
+    client = llm.ExternalClient("openai/test-model", max_tokens=16)
 
     with pytest.raises(TypeError):
         client.chat(MESSAGES, tools=[])  # type: ignore[call-arg]

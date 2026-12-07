@@ -13,7 +13,7 @@ import os
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from codalado.llm_base import ChatReply, LLMError
+from codalado.llm_base import ChatReply, CostEstimate, LLMError, Usage
 from codalado.security import redact, secret_env_values
 
 DEFAULT_TIMEOUT_S = 60.0
@@ -55,6 +55,60 @@ def _litellm_errors() -> tuple[type[Exception], ...]:
     )
 
 
+def _litellm_token_counter(model: str, messages: list[Mapping[str, Any]]) -> int:
+    import litellm
+
+    return litellm.token_counter(model=model, messages=messages)
+
+
+def _litellm_model_info(model: str) -> Mapping[str, Any] | None:
+    """LiteLLM's price-table entry for ``model``, or ``None`` if it has none."""
+    import litellm
+    from litellm.exceptions import ModelNotMappedError
+
+    try:
+        return litellm.get_model_info(model)
+    except ModelNotMappedError:
+        return None
+
+
+def _prices(model: str) -> tuple[float, float] | None:
+    """Input and output USD price per token, or ``None`` when either is unknown."""
+    info = _litellm_model_info(model) or {}
+    input_price = info.get("input_cost_per_token")
+    output_price = info.get("output_cost_per_token")
+    if input_price is None or output_price is None:
+        return None
+    return float(input_price), float(output_price)
+
+
+def _cost(model: str, input_tokens: int, output_tokens: int) -> float | None:
+    prices = _prices(model)
+    if prices is None:
+        return None
+    return input_tokens * prices[0] + output_tokens * prices[1]
+
+
+def _send(messages: Sequence[Mapping[str, Any]], **kwargs: Any) -> Any:
+    """Call LiteLLM and map provider errors to a redacted ``ExternalLLMError``."""
+    try:
+        return _litellm_completion(messages=messages, **kwargs)
+    except _litellm_errors() as exc:
+        # Provider errors may echo the API key or parts of the request.
+        error = redact(f"{exc.__class__.__name__}: {exc}", secret_env_values(os.environ))
+    # Raised outside the except block, so neither __cause__ nor __context__ keeps
+    # the unredacted original for a traceback or a logger to print.
+    raise ExternalLLMError(error)
+
+
+def _usage(model: str, response: Any) -> Usage | None:
+    reported = getattr(response, "usage", None)
+    if reported is None:
+        return None
+    input_tokens, output_tokens = reported.prompt_tokens, reported.completion_tokens
+    return Usage(input_tokens, output_tokens, _cost(model, input_tokens, output_tokens))
+
+
 def complete(
     model: str, messages: Sequence[Mapping[str, Any]], timeout: float = DEFAULT_TIMEOUT_S
 ) -> str:
@@ -62,28 +116,44 @@ def complete(
 
     Raises ``ExternalLLMError`` on failure.
     """
-    try:
-        response = _litellm_completion(model=model, messages=messages, timeout=timeout)
-    except _litellm_errors() as exc:
-        # Provider errors may echo the API key or parts of the request.
-        error = redact(f"{exc.__class__.__name__}: {exc}", secret_env_values(os.environ))
-    else:
-        return response.choices[0].message.content or ""
-    # Raised outside the except block, so neither __cause__ nor __context__ keeps
-    # the unredacted original for a traceback or a logger to print.
-    raise ExternalLLMError(error)
+    response = _send(messages, model=model, timeout=timeout)
+    return response.choices[0].message.content or ""
+
+
+class LiteLLMEstimator:
+    """``CostEstimator`` based on LiteLLM's tokenizer and bundled price table.
+
+    The bound holds because ``ExternalClient`` sends ``max_tokens`` equal to the
+    estimate's ``max_output_tokens``.
+    """
+
+    def estimate(
+        self, model: str, messages: Sequence[Mapping[str, Any]], max_output_tokens: int
+    ) -> CostEstimate:
+        input_tokens = _litellm_token_counter(model, list(messages))
+        return CostEstimate(
+            input_tokens=input_tokens,
+            max_output_tokens=max_output_tokens,
+            max_cost_usd=_cost(model, input_tokens, max_output_tokens),
+        )
 
 
 class ExternalClient:
     """``ChatClient`` for an external model through LiteLLM.
 
     It takes no tool definitions: external models never get access to tools.
+    ``max_tokens`` is required: it caps the answer, so the gateway's cost
+    estimate is an upper bound.
     """
 
-    def __init__(self, model: str, timeout: float = DEFAULT_TIMEOUT_S) -> None:
+    def __init__(self, model: str, *, max_tokens: int, timeout: float = DEFAULT_TIMEOUT_S) -> None:
         self.model = model
+        self.max_tokens = max_tokens
         self.timeout = timeout
 
     def chat(self, messages: Sequence[Mapping[str, Any]]) -> ChatReply:
-        content = complete(self.model, messages, timeout=self.timeout)
-        return ChatReply(content=content, tool_calls=[])
+        response = _send(
+            messages, model=self.model, timeout=self.timeout, max_tokens=self.max_tokens
+        )
+        content = response.choices[0].message.content or ""
+        return ChatReply(content=content, tool_calls=[], usage=_usage(self.model, response))
