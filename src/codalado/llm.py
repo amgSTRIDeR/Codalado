@@ -23,12 +23,18 @@ class ExternalLLMError(LLMError):
     """The external provider is unreachable, timed out or returned an error."""
 
 
-def _litellm_completion(**kwargs: Any) -> Any:
+def _litellm() -> Any:
     # Imported lazily: litellm is heavy, and CLI commands that do not talk
     # to a model (e.g. ``doctor``) should not pay for the import.
     import litellm
 
-    return litellm.completion(**kwargs)
+    # Otherwise LiteLLM prints help banners (e.g. "Provider List") into the chat.
+    litellm.suppress_debug_info = True
+    return litellm
+
+
+def _litellm_completion(**kwargs: Any) -> Any:
+    return _litellm().completion(**kwargs)
 
 
 def _litellm_errors() -> tuple[type[Exception], ...]:
@@ -56,14 +62,12 @@ def _litellm_errors() -> tuple[type[Exception], ...]:
 
 
 def _litellm_token_counter(model: str, messages: list[Mapping[str, Any]]) -> int:
-    import litellm
-
-    return litellm.token_counter(model=model, messages=messages)
+    return _litellm().token_counter(model=model, messages=messages)
 
 
 def _litellm_model_info(model: str) -> Mapping[str, Any] | None:
     """LiteLLM's price-table entry for ``model``, or ``None`` if it has none."""
-    import litellm
+    litellm = _litellm()
     from litellm.exceptions import ModelNotMappedError
 
     try:
@@ -130,7 +134,8 @@ class LiteLLMEstimator:
     def estimate(
         self, model: str, messages: Sequence[Mapping[str, Any]], max_output_tokens: int
     ) -> CostEstimate:
-        input_tokens = _litellm_token_counter(model, list(messages))
+        # LiteLLM accepts only dicts; the gateway's messages are read-only mappings.
+        input_tokens = _litellm_token_counter(model, [dict(message) for message in messages])
         return CostEstimate(
             input_tokens=input_tokens,
             max_output_tokens=max_output_tokens,

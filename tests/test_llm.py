@@ -1,4 +1,5 @@
 import traceback
+from types import MappingProxyType
 
 import openai
 import pytest
@@ -156,6 +157,17 @@ def test_estimator_bounds_cost_by_input_and_max_output_tokens(priced_model) -> N
     assert estimate.max_cost_usd == pytest.approx(estimate.input_tokens * 1e-6 + 100 * 5e-6)
 
 
+def test_estimator_accepts_read_only_messages(priced_model) -> None:
+    # The gateway passes its previewed messages as read-only mappings.
+    read_only = [MappingProxyType(message) for message in MESSAGES]
+
+    estimate = llm.LiteLLMEstimator().estimate("openai/test-model", read_only, 10)
+
+    assert estimate.input_tokens == llm.LiteLLMEstimator().estimate(
+        "openai/test-model", MESSAGES, 10
+    ).input_tokens
+
+
 def test_estimator_counts_more_tokens_for_longer_messages(priced_model) -> None:
     estimator = llm.LiteLLMEstimator()
     long_messages = [{"role": "user", "content": "hi " * 200}]
@@ -188,6 +200,15 @@ def test_estimator_price_is_unknown_when_a_price_is_missing(mocker, info) -> Non
     estimate = llm.LiteLLMEstimator().estimate("openai/test-model", MESSAGES, 10)
 
     assert estimate.max_cost_usd is None
+
+
+def test_estimator_prints_nothing_for_an_unknown_provider(capsys) -> None:
+    # LiteLLM prints a "Provider List" banner by default; it must not reach the chat.
+    llm.LiteLLMEstimator().estimate("unknown-provider/no-such-model", MESSAGES, 10)
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == ""
 
 
 def test_estimator_uses_litellm_price_table_offline() -> None:
