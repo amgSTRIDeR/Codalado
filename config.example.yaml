@@ -10,3 +10,14 @@ models:
     model: qwen3:8b         # must be pulled: ollama pull qwen3:8b
     think: false            # reasoning mode of thinking models; slower when true
     timeout_s: 120          # seconds per request, including a cold model load
+  external:                 # optional; without it, requests are never sent outside
+    default: standard       # tier used when the router gives none; must have a model
+    tiers:                  # the local model picks a tier, never a model name
+      standard: anthropic/claude-haiku-5-5   # LiteLLM model names
+      advanced: anthropic/claude-opus-5-5
+    max_output_tokens: 2048 # also the max_tokens of every request (bounds the cost)
+    timeout_s: 60
+
+budget:                     # checked against the cost estimate before approval
+  max_request_cost_usd: 0.10
+  max_session_cost_usd: 1.00

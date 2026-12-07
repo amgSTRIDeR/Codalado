@@ -4,11 +4,14 @@ from pathlib import Path
 import pytest
 
 from codalado.config import (
+    BudgetConfig,
     Config,
     ConfigError,
+    ExternalModelsConfig,
     LocalModelConfig,
     load_config,
 )
+from codalado.router import ExternalTier
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -53,8 +56,45 @@ def test_empty_file_means_defaults(tmp_path) -> None:
         ("models:\n  local:\n    provider: openai\n", r"models\.local\.provider"),
         ("models:\n  local:\n    timeout_s: 0\n", r"models\.local\.timeout_s"),
         ("models:\n  local:\n    think: maybe\n", r"models\.local\.think"),
+        ("models:\n  external:\n    tiers: {}\n", r"models\.external\.tiers"),
+        (
+            "models:\n  external:\n    tiers:\n      premium: a/b\n",
+            r"models\.external\.tiers\.premium",
+        ),
+        ("models:\n  external:\n    tiers:\n      standard: '  '\n", r"models\.external"),
+        (
+            "models:\n  external:\n    default: advanced\n    tiers:\n      standard: a/b\n",
+            r"models\.external.*default tier 'advanced' has no model",
+        ),
+        (
+            "models:\n  external:\n    max_output_tokens: 0\n    tiers:\n      standard: a/b\n",
+            r"models\.external\.max_output_tokens",
+        ),
+        ("budget:\n  max_request_cost_usd: 0\n", r"budget\.max_request_cost_usd"),
+        ("budget:\n  max_session_cost_usd: -1\n", r"budget\.max_session_cost_usd"),
+        (
+            "budget:\n  max_request_cost_usd: 2\n  max_session_cost_usd: 1\n",
+            r"budget.*must not exceed",
+        ),
+        ("budget:\n  confirm_external_requests: false\n", r"budget\.confirm_external_requests"),
     ],
-    ids=["bad-yaml", "not-mapping", "unknown-key", "bad-provider", "zero-timeout", "bad-think"],
+    ids=[
+        "bad-yaml",
+        "not-mapping",
+        "unknown-key",
+        "bad-provider",
+        "zero-timeout",
+        "bad-think",
+        "no-tiers",
+        "unknown-tier",
+        "blank-model",
+        "default-tier-without-model",
+        "zero-output-tokens",
+        "zero-request-budget",
+        "negative-session-budget",
+        "request-over-session-budget",
+        "approval-cannot-be-disabled",
+    ],
 )
 def test_invalid_config_is_rejected(tmp_path, text, message) -> None:
     path = tmp_path / "config.yaml"
@@ -62,6 +102,50 @@ def test_invalid_config_is_rejected(tmp_path, text, message) -> None:
 
     with pytest.raises(ConfigError, match=message):
         load_config(path)
+
+
+def test_external_models_are_disabled_by_default() -> None:
+    config = load_config().config
+
+    assert config.models.external is None
+    assert config.budget == BudgetConfig(max_request_cost_usd=0.10, max_session_cost_usd=1.00)
+
+
+def test_external_tiers_map_to_models(tmp_path) -> None:
+    path = tmp_path / "config.yaml"
+    path.write_text(
+        "models:\n"
+        "  external:\n"
+        "    tiers:\n"
+        "      standard: anthropic/claude-haiku-5-5\n"
+        "      advanced: ' anthropic/claude-opus-5-5 '\n"
+        "budget:\n"
+        "  max_request_cost_usd: 0.5\n"
+        "  max_session_cost_usd: 0.5\n"
+    )
+
+    config = load_config(path).config
+
+    assert config.models.external == ExternalModelsConfig(
+        default=ExternalTier.STANDARD,
+        tiers={
+            ExternalTier.STANDARD: "anthropic/claude-haiku-5-5",
+            ExternalTier.ADVANCED: "anthropic/claude-opus-5-5",
+        },
+        max_output_tokens=2048,
+        timeout_s=60.0,
+    )
+    assert config.budget == BudgetConfig(max_request_cost_usd=0.5, max_session_cost_usd=0.5)
+
+
+def test_one_tier_is_enough(tmp_path) -> None:
+    path = tmp_path / "config.yaml"
+    path.write_text("models:\n  external:\n    tiers:\n      standard: a/b\n")
+
+    external = load_config(path).config.models.external
+
+    assert external is not None
+    assert external.tiers == {ExternalTier.STANDARD: "a/b"}
 
 
 def test_secret_put_into_config_does_not_leak_into_the_error(tmp_path) -> None:
@@ -83,4 +167,8 @@ def test_secret_put_into_config_does_not_leak_into_the_error(tmp_path) -> None:
 
 def test_example_config_is_valid() -> None:
     # Users copy the template as is; a schema change must not break it.
-    load_config(REPO_ROOT / "config.example.yaml")
+    config = load_config(REPO_ROOT / "config.example.yaml").config
+
+    # The template documents every implemented section.
+    assert config.models.external is not None
+    assert set(config.models.external.tiers) == set(ExternalTier)
