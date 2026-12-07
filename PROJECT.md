@@ -27,8 +27,9 @@ External models never get direct shell or filesystem access.
   error mapping, `OllamaClient`), the LiteLLM boundary (`codalado.llm`: error mapping, `ExternalClient` without
   tools), the common client interface (`codalado.llm_base`: `ChatClient`, `ChatReply`, `LLMError`), the Task
   Router (`codalado.router`: skill rules, validated local-model decision with external `tier`, Ollama `decide`
-  adapter with structured outputs; not wired into the CLI yet, see `docs/specs/01-core-module.md`) and offline
-  test fixtures. Nothing in the CLI calls the external client yet: that waits for the External Gateway.
+  adapter with structured outputs; not wired into the CLI yet, see `docs/specs/01-core-module.md`), secret
+  redaction (`codalado.security`: provider error messages are redacted before they leave `codalado.llm`) and
+  offline test fixtures. Nothing in the CLI calls the external client yet: that waits for the External Gateway.
 - Tool calling check (01.12.2026): `qwen3:8b` returned a native `tool_calls` entry in a single run of
   `tests/test_ollama_real.py`. Reliability across many prompts has not been measured yet.
 - External request check (01.12.2026): `tests/test_llm_real.py` passed against an Anthropic model through LiteLLM
@@ -49,6 +50,9 @@ External models never get direct shell or filesystem access.
 | `PROJECT.md` | This file — instructions for agents |
 | `AGENTS.md` | Global agent rules (mounted from outside, read-only) |
 | `src/codalado/` | Application code |
+| `docs/adr/` | Architecture decision records; read before changing layers or adding AI calls |
+| `docs/security/threat-model.md` | Threat model: trust boundaries, OWASP LLM Top 10 risks, lethal trifecta |
+| `docs/specs/` | Module specifications |
 | `pyproject.toml`, `uv.lock`, `Makefile`, `tests/` | Python project metadata, locked dependencies and local quality checks |
 | `config.example.yaml` | Configuration template; a test checks it passes schema validation |
 | `.env.example` | Template for the local, git-ignored `.env` (API keys and models for `real_llm` tests) |
@@ -111,8 +115,14 @@ User/CLI → Orchestrator → Task Router ─┬─ Skill Engine (deterministic 
 | Security | Path restrictions, secret scanning, approvals (including before running generated code), temporary project copies |
 | Usage Tracker | Pre-request token/cost estimation, actual usage after the request |
 
-Current layout: flat modules in `src/codalado/` (`cli.py`, `config.py`, `session.py`, `ollama.py`, `llm.py`, `llm_base.py`, `router.py`), tests in `tests/`, CLI entry point
+Current layout: flat modules in `src/codalado/` (`cli.py`, `config.py`, `session.py`, `ollama.py`, `llm.py`, `llm_base.py`, `router.py`, `security.py`), tests in `tests/`, CLI entry point
 `codalado` declared in `pyproject.toml`. Splitting into `src/codalado/<module>/` packages is still only a suggestion.
+
+Layers ([ADR 0001](docs/adr/0001-architecture-and-ai-boundary.md)), enforced by import-linter (`make arch`):
+composition root (`__main__`, `cli`, `config`) → adapters (`ollama | llm`) → domain (`router | session | security`)
+→ ports (`llm_base`). The domain reaches models only through the ports (`ChatClient`, injected `decide`) and never
+imports LLM SDKs, `httpx`, Typer, Rich or YAML. **Add every new module to a layer in `[tool.importlinter]`**
+(`pyproject.toml`) in the same change; an unlisted module is not checked.
 
 ## 5. Planned CLI
 
@@ -170,9 +180,19 @@ Educational comment markers:
 ## 7. Testing and quality
 
 ```bash
-make check                # Ruff lint + pytest
-make lint                 # Ruff only
-make test                 # pytest only
+make check                # lint + arch + test: the single check before finishing any task
+make lint                 # Ruff: style, imports and security rules (S = flake8-bandit SAST)
+make arch                 # import-linter: architecture boundaries (ADR 0001)
+make test                 # pytest only (offline)
+```
+
+Outside `make check` (need a network or a binary; run before a release or after dependency changes):
+
+```bash
+uv export --locked --all-groups --no-emit-project --format requirements-txt > /tmp/req.txt
+uvx pip-audit -r /tmp/req.txt --disable-pip --require-hashes   # known vulnerabilities in uv.lock
+gitleaks git --redact .                                        # secrets in git history
+gitleaks git --pre-commit --redact .                           # secrets in uncommitted changes
 ```
 
 - Install the development tools with `uv sync --group dev`.
@@ -193,7 +213,7 @@ make test                 # pytest only
 - Invariants of core logic are covered by property-based tests (Hypothesis; profiles in
   `tests/conftest.py`: 200 examples, derandomized when `CI` is set). Pin every counterexample
   the generator finds as an explicit regression test.
-- Agents are authorized to run `make check`, `make test` and `uv run --no-sync pytest <path>`
+- Agents are authorized to run `make check`, `make lint`, `make arch`, `make test` and `uv run --no-sync pytest <path>`
   (offline tests only) for this cycle without asking. `real_llm` tests, network access and
   dependency changes still need explicit approval.
 - TDD does not apply to docs, configuration, prompt wording and exploratory spikes; a spike's
@@ -204,7 +224,28 @@ make test                 # pytest only
 - The benchmark (30–50 prompts) measures routing accuracy, share of tasks solved locally, cost, tokens and latency.
   The 90% / 70% targets are goals — **do not publish them as results** before measuring.
 
-## 8. Git and workflow
+## 8. Security and architecture constraints for agents
+
+Context: [ADR 0001](docs/adr/0001-architecture-and-ai-boundary.md), [threat model](docs/security/threat-model.md),
+hard product rules in §6. Agents must not:
+
+1. **Install or add packages on their own.** Package names suggested by a model may not exist or may be
+   look-alikes (slopsquatting). Ask the owner first, then verify the exact name against the official docs and
+   the PyPI page (maintainer, source repository, release history), take the latest compatible version and run
+   `pip-audit` (§7) before committing `uv.lock`.
+2. **Read, print or commit secrets.** Never open `.env`, `config.yaml` or key files (`.claude/settings.json`
+   denies reads; `cat`/`grep` through the shell are equally forbidden). Never hardcode keys, tokens or passwords,
+   even in tests: assemble fake keys at runtime. Secrets come only from environment variables.
+3. **Use unsafe constructs:** `shell=True`, `os.system`, `eval`/`exec`, `pickle`/`marshal`/`shelve` on untrusted
+   data, `yaml.load` without `SafeLoader` (use `yaml.safe_load`), `subprocess` without an argument list and a
+   timeout.
+4. **Suppress security errors:** no blanket `# noqa`, no new ignores for Ruff `S` rules or import-linter
+   contracts, no broad `except` that hides a failed check, no weakening of negative tests. A justified exception
+   is a narrow `# noqa: S<code> - reason` on one line (e.g. a fake key in a test) and is mentioned in the report.
+5. **Bypass the boundaries:** the domain never imports adapters or SDKs; text that may contain provider
+   responses goes through `codalado.security.redact` before it reaches an error message or a log.
+
+## 9. Git and workflow
 
 - Remote: `github.com/amgSTRIDeR/Codalado`. Do not push unless asked.
 - Commit messages follow **Conventional Commits** in English: `feat:`, `fix:`, `docs:`, `test:`, `refactor:`,
@@ -213,7 +254,7 @@ make test                 # pytest only
 - Update the README/plans together with the code when actual behavior changes (the README must describe only what
   really works).
 
-## 9. Dev environment
+## 10. Dev environment
 
 - `docker-compose.dev.yml` starts the `app-dev` service (image `python:3.15-slim-bookworm` with Git, GNU Make,
   OpenSSH, curl, RTK and uv); the project is mounted at `/app`, the venv lives in `/opt/venv`. The container runs
@@ -237,7 +278,7 @@ make test                 # pytest only
 - **Known mismatches (fix only after agreeing with the owner):**
   - ports 5000/8000 are forwarded although the MVP has no web server;
 
-## 10. RTK (token-saving shell proxy)
+## 11. RTK (token-saving shell proxy)
 
 [RTK](https://github.com/rtk-ai/rtk) rewrites agent shell commands (e.g. `git status` → `rtk git status`) and
 compacts their output before it reaches the model's context. It only affects commands the agent runs in a shell;
@@ -256,7 +297,7 @@ chat messages and files read by built-in tools are not compressed.
 - Do not run `rtk init -g` from inside agent tasks: it changes user-global config. Global setup is the owner's decision.
 - Useful commands: `rtk gain` (savings stats), `rtk discover` (missed opportunities), `rtk init --show` (hook status).
 
-## 11. How agents should work on tasks
+## 12. How agents should work on tasks
 
 1. Check `MVP_PLAN.md`: is the task within MVP scope? If not (persistent history, SQLite, IDE, vector DBs, remote/HTTP MCP, arbitrary shell,
    auto-commits, etc.), do not implement it — propose deferring it.
