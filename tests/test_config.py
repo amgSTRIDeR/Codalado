@@ -77,6 +77,7 @@ def test_empty_file_means_defaults(tmp_path) -> None:
             r"budget.*must not exceed",
         ),
         ("budget:\n  confirm_external_requests: false\n", r"budget\.confirm_external_requests"),
+        ("output:\n  language: de\n", r"output\.language"),
     ],
     ids=[
         "bad-yaml",
@@ -94,6 +95,7 @@ def test_empty_file_means_defaults(tmp_path) -> None:
         "negative-session-budget",
         "request-over-session-budget",
         "approval-cannot-be-disabled",
+        "unsupported-language",
     ],
 )
 def test_invalid_config_is_rejected(tmp_path, text, message) -> None:
@@ -138,6 +140,14 @@ def test_external_tiers_map_to_models(tmp_path) -> None:
     assert config.budget == BudgetConfig(max_request_cost_usd=0.5, max_session_cost_usd=0.5)
 
 
+def test_output_language_defaults_to_russian(tmp_path) -> None:
+    assert load_config().config.output.language == "ru"
+
+    path = tmp_path / "config.yaml"
+    path.write_text("output:\n  language: en\n")
+    assert load_config(path).config.output.language == "en"
+
+
 def test_one_tier_is_enough(tmp_path) -> None:
     path = tmp_path / "config.yaml"
     path.write_text("models:\n  external:\n    tiers:\n      standard: a/b\n")
@@ -172,3 +182,4 @@ def test_example_config_is_valid() -> None:
     # The template documents every implemented section.
     assert config.models.external is not None
     assert set(config.models.external.tiers) == set(ExternalTier)
+    assert config.output.language == "ru"

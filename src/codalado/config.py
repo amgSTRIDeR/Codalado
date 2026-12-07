@@ -86,6 +86,11 @@ class BudgetConfig(_Strict):
         return self
 
 
+class OutputConfig(_Strict):
+    # Language of answers shown to the user; external answers are translated into it.
+    language: Literal["ru", "en"] = "ru"
+
+
 class ModelsConfig(_Strict):
     local: LocalModelConfig = LocalModelConfig()
     external: ExternalModelsConfig | None = None  # None: the external path is disabled
@@ -94,6 +99,7 @@ class ModelsConfig(_Strict):
 class Config(_Strict):
     models: ModelsConfig = ModelsConfig()
     budget: BudgetConfig = BudgetConfig()
+    output: OutputConfig = OutputConfig()
 
 
 class ConfigError(Exception):

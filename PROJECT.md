@@ -20,9 +20,12 @@ External models never get direct shell or filesystem access.
 ## 2. Current status (important)
 
 - The project is in **early MVP development**. Implemented so far: `codalado doctor` (Python, config, Ollama and local model checks),
-  `codalado ask` (one question to the local model), `codalado chat` (local model, in-memory history via
-  `codalado.session.ChatSession`, `/exit` only, no streaming), configuration (`codalado.config`: optional `config.yaml`,
-  sections `models.local`, `models.external` and `budget`; the last two are validated but not used by the CLI yet),
+  `codalado ask` (one question to the local model), `codalado chat` (in-memory history via
+  `codalado.session.ChatSession`, `/usage` and `/exit`, no streaming; every message is routed: skill requests are
+  reported as not available yet, local and uncertain (`deny`) decisions are answered by the local model, external
+  ones go through the External Gateway with a Rich approval screen, and the translated answer joins the local
+  history), configuration (`codalado.config`: optional `config.yaml`, sections `models.local`, `models.external`,
+  `budget` and `output`),
   the Ollama client (`codalado.ollama`: model list, non-streaming chat with native tool calls, timeouts and
   error mapping, `OllamaClient`), the LiteLLM boundary (`codalado.llm`: error mapping, `ExternalClient` without
   tools, with a required `max_tokens` and reported usage, `LiteLLMEstimator` for pre-request cost bounds), the
@@ -30,11 +33,12 @@ External models never get direct shell or filesystem access.
   `CostEstimator`), session cost accounting (`codalado.usage`: `Budget`, `SessionUsage`), the External Gateway (`codalado.gateway`:
   forbidden attachments, secret redaction and re-scan, tier → model, budget check, approval rounds), the Prompt
   Processor (`codalado.prompt_processor`: prompt optimization and answer translation by the local model, with
-  fallback when code or identifiers change; `usage`, `gateway` and `prompt_processor` are not wired into the CLI yet), the Task
+  fallback when code or identifiers change), the Task
   Router (`codalado.router`: skill rules, validated local-model decision with external `tier`, Ollama `decide`
-  adapter with structured outputs; not wired into the CLI yet, see `docs/specs/01-core-module.md`), secret
+  adapter with structured outputs, see `docs/specs/01-core-module.md`), secret
   redaction (`codalado.security`: provider error messages are redacted before they leave `codalado.llm`) and
-  offline test fixtures. Nothing in the CLI calls the external client yet: that waits for the gateway's CLI wiring.
+  offline test fixtures. The chat's external path is covered by offline tests with mock clients only; it has not
+  been checked end to end against a real provider yet.
 - Tool calling check (01.12.2026): `qwen3:8b` returned a native `tool_calls` entry in a single run of
   `tests/test_ollama_real.py`. Reliability across many prompts has not been measured yet.
 - External request check (01.12.2026): `tests/test_llm_real.py` passed against an Anthropic model through LiteLLM

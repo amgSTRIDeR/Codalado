@@ -31,3 +31,11 @@ class ChatSession:
             raise EmptyReplyError("the model returned an empty answer")
         self._messages = [*request, {"role": "assistant", "content": reply.content}]
         return reply
+
+    def record(self, text: str, answer: str) -> None:
+        """Add an exchange answered elsewhere (e.g. by an external model) to the history."""
+        self._messages = [
+            *self._messages,
+            {"role": "user", "content": text},
+            {"role": "assistant", "content": answer},
+        ]

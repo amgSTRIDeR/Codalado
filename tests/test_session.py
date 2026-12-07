@@ -65,3 +65,20 @@ def test_messages_returns_a_copy() -> None:
     session.messages.clear()
 
     assert len(session.messages) == 2
+
+
+def test_record_adds_an_exchange_answered_elsewhere() -> None:
+    # An external answer joins the local history without calling the local model.
+    client = FakeClient("Local answer")
+    session = ChatSession(client)
+
+    session.record("Design the cache", "External design")
+    session.send("Shorter, please")
+
+    assert client.requests == [
+        [
+            {"role": "user", "content": "Design the cache"},
+            {"role": "assistant", "content": "External design"},
+            {"role": "user", "content": "Shorter, please"},
+        ]
+    ]

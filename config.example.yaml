@@ -21,3 +21,6 @@ models:
 budget:                     # checked against the cost estimate before approval
   max_request_cost_usd: 0.10
   max_session_cost_usd: 1.00
+
+output:
+  language: ru              # ru: external answers are translated by the local model; or en

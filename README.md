@@ -2,7 +2,7 @@
 
 A local-first AI coding assistant that routes everyday development tasks to a local LLM or deterministic tools and delegates complex requests to external LLMs when needed.
 
-**Project status:** MVP in development (`v0.1.0`). Implemented so far: `codalado doctor`, `codalado ask` (one question to the local model), `codalado chat` (interactive chat with the local model, history kept in memory) and reading `config.yaml`. The rest of this README describes the target design and CLI; other commands, installation steps, and features below are not yet implemented.
+**Project status:** MVP in development (`v0.1.0`). Implemented so far: `codalado doctor`, `codalado ask` (one question to the local model), `codalado chat` (interactive chat; every message is routed by the local model, complex tasks can go to an external model only through the External Gateway with a payload preview, cost estimate and explicit approval; history kept in memory) and reading `config.yaml`. The external path is covered by offline tests with mock clients; it has not yet been checked end to end against a real provider. The rest of this README describes the target design and CLI; other commands, installation steps, and features below are not yet implemented.
 
 ## Motivation
 
@@ -143,10 +143,10 @@ uv run codalado doctor
 
 Implemented now: an optional `config.yaml` in the current directory (or `--config PATH`) with the `models.local`
 (`provider`, `model`, `think`, `timeout_s`), `models.external` (`default`, `tiers`, `max_output_tokens`,
-`timeout_s`) and `budget` (`max_request_cost_usd`, `max_session_cost_usd`) sections; see `config.example.yaml`.
-`models.external` and `budget` are validated but not used yet: no command sends requests to an external model.
-Without the file, built-in defaults are used. Unknown keys are rejected, so the other sections below are planned
-and not accepted yet. Approval of external requests is always on and has no config switch.
+`timeout_s`), `budget` (`max_request_cost_usd`, `max_session_cost_usd`) and `output` (`language`: `ru` or `en`)
+sections; see `config.example.yaml`. Without `models.external`, `chat` never sends anything outside. Without the
+file, built-in defaults are used. Unknown keys are rejected, so the other sections below are planned and not
+accepted yet. Approval of external requests is always on and has no config switch.
 The full target configuration:
 
 ```yaml
@@ -184,8 +184,20 @@ The Ollama address is not part of the config: it comes from `OLLAMA_HOST` (defau
 Run commands from the target Git repository once Codalado is installed and available on `PATH`. During development, use `uv run codalado` from the Codalado source environment; the target project directory must be supplied or selected appropriately.
 
 Implemented now: `doctor` (runtime, config, Ollama and local model checks), `ask` (local model only, no session
-context), `chat` (local model only; history kept in memory for the session; `/exit` or Ctrl-D to leave; no
-streaming yet) and the global `--config PATH` option. The other commands are planned.
+context), `chat` (history kept in memory for the session; no streaming yet) and the global `--config PATH` option. The
+other commands are planned. In `chat`, each message is routed first:
+
+- run/show requests for Git, Ruff or pytest are recognised without a model, but running them from the chat is
+  not available yet;
+- chat and code questions, and messages the router is unsure about, are answered by the local model;
+- complex tasks go to an external model only if `models.external` is configured: the local model shortens and
+  translates the prompt (falling back to the original when code or identifiers change), secrets are redacted and
+  forbidden files dropped, the approval screen shows the exact payload, the model and the cost estimate, and
+  nothing is sent unless you answer `y` (`s`/`a` switch the tier, anything else cancels). The answer is
+  translated into `output.language` and kept in the local chat history; the external model never gets the
+  history or any tools.
+
+`/usage` shows the session's external requests, tokens and cost; `/exit` or Ctrl-D leaves.
 
 | Command | Description |
 | --- | --- |

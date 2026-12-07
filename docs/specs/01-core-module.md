@@ -127,6 +127,6 @@ the router does not pick one. It asks the local model, which can plan several to
 - No I/O, subprocesses or global state. The functions are pure apart from calling `decide`.
 - Prompt text and model replies are untrusted. They are matched and validated, never executed.
 - Uncertainty never leads to an external request. It leads to `deny`.
-- Wiring the router into the CLI/chat and the `models.external` config section (tier → model)
-  are later steps.
+- The router is wired into the chat by the External Gateway work (`docs/specs/02-external-gateway.md`,
+  step 7, "CLI"); `models.external` maps tiers to models.
 - Conventions: type hints, Ruff (`E`, `F`, `I`, line length 100), Conventional Commits.

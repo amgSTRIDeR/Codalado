@@ -1,20 +1,36 @@
 """Command-line interface: ``codalado <command>``."""
 
+import os
 import sys
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 import typer
 from rich.console import Console
 from rich.markdown import Markdown
 from rich.markup import escape
+from rich.panel import Panel
 from rich.table import Table
+from rich.text import Text
 
-from codalado import ollama
-from codalado.config import ConfigError, LoadedConfig, load_config
-from codalado.llm_base import LLMError
+from codalado import llm, ollama
+from codalado.config import Config, ConfigError, LoadedConfig, load_config
+from codalado.gateway import Choice, ExternalRequest, Gateway, Preview
+from codalado.llm_base import ChatClient, ChatReply, LLMError
+from codalado.prompt_processor import make_optimizer, make_translator
+from codalado.router import (
+    Executor,
+    ExternalTier,
+    InvalidRouteRequestError,
+    RouteRequest,
+    make_local_decide,
+    route,
+)
+from codalado.security import secret_env_values
 from codalado.session import ChatSession
+from codalado.usage import Budget, SessionUsage
 
 MIN_PYTHON = (3, 15)
 
@@ -144,18 +160,151 @@ def ask(
     console.print(Markdown(reply.content))
 
 
-CHAT_COMMANDS = {"/exit": "end the session"}
+CHAT_COMMANDS = {"/usage": "external requests, tokens and cost", "/exit": "end the session"}
+
+APPROVAL_ANSWERS = {
+    "y": Choice.SEND,
+    "yes": Choice.SEND,
+    "д": Choice.SEND,
+    "да": Choice.SEND,
+    "s": Choice.STANDARD,
+    "standard": Choice.STANDARD,
+    "a": Choice.ADVANCED,
+    "advanced": Choice.ADVANCED,
+}
+
+
+def _print_preview(preview: Preview) -> None:
+    """Show everything the user approves: model, cost, findings and the exact payload."""
+    estimate = preview.estimate
+    cost = f"${estimate.max_cost_usd:.4f}" if estimate.max_cost_usd is not None else "unknown"
+    console.rule("External request")
+    console.print(
+        Text.assemble(
+            ("Model: ", "bold"),
+            f"{preview.model} ({preview.tier})\n",
+            ("Estimate: ", "bold"),
+            f"{estimate.input_tokens} input + up to {estimate.max_output_tokens} output tokens, "
+            f"up to {cost}\n",
+            ("Session so far: ", "bold"),
+            f"{preview.session.requests} requests, ${preview.session.cost_usd:.4f}",
+        )
+    )
+    for finding in preview.findings:
+        console.print(Text(f"Redacted secret: {finding.kind} in {finding.source}", style="yellow"))
+    for path in preview.excluded:
+        console.print(Text(f"Excluded forbidden file: {path}", style="yellow"))
+    sent_prompt = preview.messages[-1]["content"]
+    if preview.original_prompt not in sent_prompt:
+        console.print(Panel(Text(preview.original_prompt), title="Your prompt (original)"))
+    for message in preview.messages:
+        # Literal text: the payload may contain Rich markup that must not be rendered.
+        console.print(Panel(Text(message["content"]), title=f"Will be sent: {message['role']}"))
+
+
+def approve_external(preview: Preview) -> Choice:
+    """Rich approval screen. Anything but an explicit yes or tier change cancels."""
+    _print_preview(preview)
+    try:
+        answer = console.input(
+            "Send? [bold]y[/bold]es / [bold]n[/bold]o / switch to [bold]s[/bold]tandard "
+            "or [bold]a[/bold]dvanced: "
+        )
+    except (EOFError, KeyboardInterrupt):
+        console.print()
+        return Choice.CANCEL
+    return APPROVAL_ANSWERS.get(answer.strip().lower(), Choice.CANCEL)
+
+
+class _StatusClient:
+    """Shows a spinner while the wrapped external client waits for the answer."""
+
+    def __init__(self, client: ChatClient) -> None:
+        self.client = client
+        self.model = client.model
+
+    def chat(self, messages: Sequence[Mapping[str, Any]]) -> ChatReply:
+        with err_console.status(f"Asking {escape(self.model)}..."):
+            return self.client.chat(messages)
+
+
+def _with_status(message: str, function: Callable[[str], str]) -> Callable[[str], str]:
+    def wrapped(text: str) -> str:
+        with err_console.status(message):
+            return function(text)
+
+    return wrapped
+
+
+def _build_gateway(config: Config, local: ollama.OllamaClient) -> Gateway | None:
+    external = config.models.external
+    if external is None:
+        return None
+
+    def client_for(model: str) -> ChatClient:
+        client = llm.ExternalClient(
+            model, max_tokens=external.max_output_tokens, timeout=external.timeout_s
+        )
+        return _StatusClient(client)
+
+    return Gateway(
+        client_for=client_for,
+        estimator=llm.LiteLLMEstimator(),
+        approve=approve_external,
+        tiers=external.tiers,
+        budget=Budget(
+            max_request_cost_usd=config.budget.max_request_cost_usd,
+            max_session_cost_usd=config.budget.max_session_cost_usd,
+        ),
+        max_output_tokens=external.max_output_tokens,
+        session=SessionUsage(),
+        known_secrets=secret_env_values(os.environ),
+        optimize=_with_status("Optimizing the prompt locally...", make_optimizer(local)),
+    )
+
+
+def _print_usage(gateway: Gateway | None) -> None:
+    usage = gateway.session if gateway is not None else SessionUsage()
+    console.print(
+        Text.assemble(
+            ("External requests: ", "bold"),
+            f"{usage.requests}\n",
+            ("Input tokens: ", "bold"),
+            f"{usage.input_tokens}\n",
+            ("Output tokens: ", "bold"),
+            f"{usage.output_tokens}\n",
+            ("Cost: ", "bold"),
+            f"${usage.cost_usd:.4f}",
+        )
+    )
 
 
 @app.command()
 def chat(ctx: typer.Context) -> None:
-    """Start an interactive chat with the local model (history kept in memory)."""
-    local = _load_config_or_exit(ctx).config.models.local
+    """Start an interactive chat (history kept in memory).
+
+    Every message is routed: local and unclear tasks go to the local model,
+    complex ones to an external model through the External Gateway, which shows
+    the exact request and its cost and asks for approval.
+    """
+    config = _load_config_or_exit(ctx).config
+    local = config.models.local
     client = ollama.OllamaClient(local.model, timeout=local.timeout_s, think=local.think)
     session = ChatSession(client)
+    decide = make_local_decide(client)
+    gateway = _build_gateway(config, client)
+    translate = _with_status(
+        "Translating the answer locally...", make_translator(client, config.output.language)
+    )
     commands = ", ".join(f"{name} ({help_text})" for name, help_text in CHAT_COMMANDS.items())
+    external = (
+        ", ".join(f"{tier}: {model}" for tier, model in config.models.external.tiers.items())
+        if config.models.external is not None
+        else "not configured"
+    )
     console.print(
-        f"Chat with [bold]{escape(local.model)}[/bold]. Commands: {commands}. Ctrl-D also exits."
+        f"Chat with [bold]{escape(local.model)}[/bold]. External models: {escape(external)}.\n"
+        f"Commands: {commands}. Ctrl-D also exits."
     )
 
     while True:
@@ -169,9 +318,40 @@ def chat(ctx: typer.Context) -> None:
         if text.startswith("/"):
             if text == "/exit":
                 break
+            if text == "/usage":
+                _print_usage(gateway)
+                continue
             command = escape(text.split()[0])
             err_console.print(f"[red]Unknown command {command}.[/red] Available: {commands}")
             continue
+
+        try:
+            request = RouteRequest(text)
+        except InvalidRouteRequestError as exc:
+            err_console.print(f"[red]Invalid message:[/red] {escape(str(exc))}")
+            continue
+        try:
+            with err_console.status(f"Routing with {escape(local.model)}..."):
+                decision = route(request, decide)
+        except KeyboardInterrupt:
+            err_console.print("[yellow]Request cancelled.[/yellow]")
+            continue
+        except LLMError as exc:
+            err_console.print(f"[red]Local model error:[/red] {escape(str(exc))}")
+            continue
+
+        if decision.executor is Executor.SKILL:
+            err_console.print(
+                f"[yellow]Running {decision.task_type} from the chat is not available yet.[/yellow]"
+            )
+            continue
+        if decision.executor is Executor.EXTERNAL:
+            _answer_externally(text, decision.tier, config, gateway, session, translate)
+            continue
+        if decision.executor is Executor.DENY:
+            err_console.print(
+                f"[yellow]Route unclear ({escape(decision.reason)}); answering locally.[/yellow]"
+            )
 
         try:
             with err_console.status(f"Asking {escape(local.model)}..."):
@@ -183,3 +363,35 @@ def chat(ctx: typer.Context) -> None:
             err_console.print(f"[red]Local model error:[/red] {escape(str(exc))}")
             continue
         console.print(Markdown(reply.content))
+
+
+def _answer_externally(
+    text: str,
+    tier: ExternalTier | None,
+    config: Config,
+    gateway: Gateway | None,
+    session: ChatSession,
+    translate: Callable[[str], str],
+) -> None:
+    if gateway is None or config.models.external is None:
+        err_console.print(
+            "[yellow]This task needs an external model, but models.external is not "
+            "configured.[/yellow] Add it to config.yaml (see config.example.yaml) and set "
+            "the provider's API key in the environment."
+        )
+        return
+    try:
+        result = gateway.send(ExternalRequest(text, tier or config.models.external.default))
+    except KeyboardInterrupt:
+        err_console.print("[yellow]Request cancelled.[/yellow]")
+        return
+    except LLMError as exc:
+        # Provider errors are redacted in codalado.llm before they get here.
+        err_console.print(f"[red]External model error:[/red] {escape(str(exc))}")
+        return
+    if not result.sent or result.reply is None:
+        err_console.print(f"[yellow]Not sent:[/yellow] {escape(result.reason)}")
+        return
+    answer = translate(result.reply)
+    session.record(text, answer)
+    console.print(Markdown(answer))

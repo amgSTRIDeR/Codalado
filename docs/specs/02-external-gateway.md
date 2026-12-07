@@ -207,6 +207,26 @@ class Gateway:
   answer. Supported languages: `ru` (translated) and `en` (returned as is); any other value is a
   `ValueError`.
 
+## CLI (step 7)
+
+- `codalado chat` validates each message as a `RouteRequest` and calls `route()` with the local
+  `decide` (one extra local request per message unless a skill rule matches):
+  - `skill` → "not available from the chat yet"; no model is called;
+  - `local` → the local chat; `deny` → the local chat too, with a note that the route is unclear.
+    Uncertainty never leads outside: a `deny` is never sent to the gateway;
+  - `external` → the gateway; without `models.external` → a refusal that explains how to
+    configure it, nothing else happens.
+- The gateway is built once per chat: `ExternalClient(model, max_tokens=max_output_tokens)`,
+  `LiteLLMEstimator`, `tiers` and `budget` from the config, `known_secrets` from the environment's
+  credential variables, `optimize` from the local client.
+- Approval screen (Rich): model and tier, estimate and session totals, findings, excluded files, the
+  original prompt when it was rewritten, and each message as literal text. Answers: `y`/`yes`/`д`/`да`
+  → send, `s`/`a` → switch tier; anything else, an empty line or end of input → cancel.
+- A sent answer is translated into `output.language` (`ru` or `en`), shown, and added to the local
+  `ChatSession` history with the user's original text. External requests never carry the history.
+- `/usage` prints the gateway session's requests, input and output tokens and cost.
+- LiteLLM's help banners are suppressed (`litellm.suppress_debug_info`), so they never reach the chat.
+
 ## Layers (ADR 0001)
 
 - `gateway` is a new domain layer above `router | session | security | usage`; it imports
@@ -231,6 +251,8 @@ models:
 budget:
   max_request_cost_usd: 0.10        # > 0
   max_session_cost_usd: 1.00        # > 0
+output:
+  language: ru                      # ru | en: language of answers shown to the user
 ```
 
 Without `models.external` the external path is disabled: an `external` route ends in a refusal
