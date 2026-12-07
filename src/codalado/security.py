@@ -8,6 +8,7 @@ attached files; the code index uses ``is_forbidden_path`` too.
 
 import re
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 
 REDACTED = "[REDACTED]"
 
@@ -113,3 +114,11 @@ def is_forbidden_path(path: str) -> bool:
         or name.startswith(_FORBIDDEN_PREFIXES)
         or name.endswith(_FORBIDDEN_SUFFIXES)
     )
+
+
+@dataclass(frozen=True)
+class SecretFinding:
+    """A secret removed from an outgoing payload; the value itself is never kept."""
+
+    source: str  # "prompt" or the attachment path
+    kind: str  # a pattern name such as "sk_api_key", or ENV_VALUE_KIND

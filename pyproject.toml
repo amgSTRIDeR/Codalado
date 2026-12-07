@@ -64,6 +64,7 @@ layers = [
     "cli",
     "config",
     "ollama | llm",
+    "gateway",
     "router | session | security | usage",
     "llm_base",
 ]
@@ -73,6 +74,7 @@ id = "domain-isolation"
 name = "Domain and ports must not depend on LLM SDKs, adapters or the CLI"
 type = "forbidden"
 source_modules = [
+    "codalado.gateway",
     "codalado.router",
     "codalado.session",
     "codalado.security",

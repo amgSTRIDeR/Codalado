@@ -27,11 +27,13 @@ External models never get direct shell or filesystem access.
   error mapping, `OllamaClient`), the LiteLLM boundary (`codalado.llm`: error mapping, `ExternalClient` without
   tools, with a required `max_tokens` and reported usage, `LiteLLMEstimator` for pre-request cost bounds), the
   common client interface (`codalado.llm_base`: `ChatClient`, `ChatReply`, `LLMError`, `Usage`, `CostEstimate`,
-  `CostEstimator`), session cost accounting (`codalado.usage`: `Budget`, `SessionUsage`; not used by the CLI yet), the Task
+  `CostEstimator`), session cost accounting (`codalado.usage`: `Budget`, `SessionUsage`), the External Gateway (`codalado.gateway`:
+  forbidden attachments, secret redaction and re-scan, tier → model, budget check, approval rounds; `codalado.usage`
+  and `codalado.gateway` are not wired into the CLI yet), the Task
   Router (`codalado.router`: skill rules, validated local-model decision with external `tier`, Ollama `decide`
   adapter with structured outputs; not wired into the CLI yet, see `docs/specs/01-core-module.md`), secret
   redaction (`codalado.security`: provider error messages are redacted before they leave `codalado.llm`) and
-  offline test fixtures. Nothing in the CLI calls the external client yet: that waits for the External Gateway.
+  offline test fixtures. Nothing in the CLI calls the external client yet: that waits for the gateway's CLI wiring.
 - Tool calling check (01.12.2026): `qwen3:8b` returned a native `tool_calls` entry in a single run of
   `tests/test_ollama_real.py`. Reliability across many prompts has not been measured yet.
 - External request check (01.12.2026): `tests/test_llm_real.py` passed against an Anthropic model through LiteLLM
@@ -117,11 +119,11 @@ User/CLI → Orchestrator → Task Router ─┬─ Skill Engine (deterministic 
 | Security | Path restrictions, secret scanning, approvals (including before running generated code), temporary project copies |
 | Usage Tracker | Pre-request token/cost estimation, actual usage after the request |
 
-Current layout: flat modules in `src/codalado/` (`cli.py`, `config.py`, `session.py`, `ollama.py`, `llm.py`, `llm_base.py`, `router.py`, `security.py`, `usage.py`), tests in `tests/`, CLI entry point
+Current layout: flat modules in `src/codalado/` (`cli.py`, `config.py`, `session.py`, `ollama.py`, `llm.py`, `llm_base.py`, `router.py`, `security.py`, `usage.py`, `gateway.py`), tests in `tests/`, CLI entry point
 `codalado` declared in `pyproject.toml`. Splitting into `src/codalado/<module>/` packages is still only a suggestion.
 
 Layers ([ADR 0001](docs/adr/0001-architecture-and-ai-boundary.md)), enforced by import-linter (`make arch`):
-composition root (`__main__`, `cli`, `config`) → adapters (`ollama | llm`) → domain (`router | session | security | usage`)
+composition root (`__main__`, `cli`, `config`) → adapters (`ollama | llm`) → domain (`gateway` → `router | session | security | usage`)
 → ports (`llm_base`). The domain reaches models only through the ports (`ChatClient`, injected `decide`) and never
 imports LLM SDKs, `httpx`, Typer, Rich or YAML. **Add every new module to a layer in `[tool.importlinter]`**
 (`pyproject.toml`) in the same change; an unlisted module is not checked.
