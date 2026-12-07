@@ -1,3 +1,4 @@
+import traceback
 from pathlib import Path
 
 import pytest
@@ -61,6 +62,23 @@ def test_invalid_config_is_rejected(tmp_path, text, message) -> None:
 
     with pytest.raises(ConfigError, match=message):
         load_config(path)
+
+
+def test_secret_put_into_config_does_not_leak_into_the_error(tmp_path) -> None:
+    # Secrets belong in environment variables; a key pasted into config.yaml is
+    # rejected, and neither the message nor the exception chain repeats it.
+    # Short enough that Pydantic would print it in full (it truncates long inputs,
+    # which still leaks their beginning and end).
+    secret = "sk-ant-api03-" + "Ab1Cd2Ef3Gh4Ij5Kl6Mn7Op8"
+    path = tmp_path / "config.yaml"
+    path.write_text(f"models:\n  local:\n    api_key: {secret}\n")
+
+    with pytest.raises(ConfigError, match=r"models\.local\.api_key") as caught:
+        load_config(path)
+
+    shown = "".join(traceback.format_exception(caught.value))
+    assert secret not in shown
+    assert "Ab1Cd2Ef3Gh4" not in shown
 
 
 def test_example_config_is_valid() -> None:

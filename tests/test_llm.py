@@ -1,3 +1,5 @@
+import traceback
+
 import openai
 import pytest
 from litellm import exceptions as litellm_errors
@@ -25,7 +27,32 @@ def test_complete_wraps_provider_errors(fake_llm, error) -> None:
         llm.complete("openai/test-model", MESSAGES)
 
     assert isinstance(caught.value, LLMError)
-    assert caught.value.__cause__ is error
+    # The original may echo secrets, so it is not kept in the exception chain.
+    assert caught.value.__cause__ is None
+    assert caught.value.__context__ is None
+
+
+def test_provider_error_does_not_leak_the_api_key(fake_llm, monkeypatch) -> None:
+    # Attack/accident: the provider echoes credentials back in its error text.
+    # One key has a known format, the other only matches the environment value.
+    known_format_key = "sk-ant-api03-" + "Ab1Cd2Ef3Gh4" * 6
+    custom_key = "corp-gateway-7f3a9c2e1b"
+    monkeypatch.setenv("ANTHROPIC_API_KEY", known_format_key)
+    monkeypatch.setenv("CORP_LLM_API_KEY", custom_key)
+    fake_llm.side_effect = litellm_errors.AuthenticationError(
+        f"invalid x-api-key {known_format_key}; proxy key {custom_key}",
+        llm_provider="anthropic",
+        model="m",
+    )
+
+    with pytest.raises(llm.ExternalLLMError) as caught:
+        llm.complete("anthropic/test-model", MESSAGES)
+
+    shown = "".join(traceback.format_exception(caught.value))
+    assert known_format_key not in shown
+    assert custom_key not in shown
+    assert "AuthenticationError" in str(caught.value)
+    assert "[REDACTED]" in str(caught.value)
 
 
 def test_every_litellm_provider_error_is_wrapped() -> None:

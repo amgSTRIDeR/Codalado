@@ -9,10 +9,12 @@ External Gateway exists (secret scanning, payload preview, cost estimate,
 explicit approval), nothing in the CLI may call this module.
 """
 
+import os
 from collections.abc import Mapping, Sequence
 from typing import Any
 
 from codalado.llm_base import ChatReply, LLMError
+from codalado.security import redact, secret_env_values
 
 DEFAULT_TIMEOUT_S = 60.0
 
@@ -63,8 +65,13 @@ def complete(
     try:
         response = _litellm_completion(model=model, messages=messages, timeout=timeout)
     except _litellm_errors() as exc:
-        raise ExternalLLMError(f"{exc.__class__.__name__}: {exc}") from exc
-    return response.choices[0].message.content or ""
+        # Provider errors may echo the API key or parts of the request.
+        error = redact(f"{exc.__class__.__name__}: {exc}", secret_env_values(os.environ))
+    else:
+        return response.choices[0].message.content or ""
+    # Raised outside the except block, so neither __cause__ nor __context__ keeps
+    # the unredacted original for a traceback or a logger to print.
+    raise ExternalLLMError(error)
 
 
 class ExternalClient:
