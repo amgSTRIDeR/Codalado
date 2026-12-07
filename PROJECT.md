@@ -22,7 +22,7 @@ External models never get direct shell or filesystem access.
 - The project is in **early MVP development**. Implemented so far: `codalado doctor` (Python, config, Ollama and local model checks),
   `codalado ask` (one question to the local model), `codalado chat` (local model, in-memory history via
   `codalado.session.ChatSession`, `/exit` only, no streaming), configuration (`codalado.config`: optional `config.yaml`,
-  `models.local` section only),
+  sections `models.local`, `models.external` and `budget`; the last two are validated but not used by the CLI yet),
   the Ollama client (`codalado.ollama`: model list, non-streaming chat with native tool calls, timeouts and
   error mapping, `OllamaClient`), the LiteLLM boundary (`codalado.llm`: error mapping, `ExternalClient` without
   tools), the common client interface (`codalado.llm_base`: `ChatClient`, `ChatReply`, `LLMError`), the Task

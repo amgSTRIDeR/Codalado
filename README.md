@@ -142,8 +142,11 @@ uv run codalado doctor
 ### Configuration (proposed)
 
 Implemented now: an optional `config.yaml` in the current directory (or `--config PATH`) with the `models.local`
-section only (`provider`, `model`, `think`, `timeout_s`); see `config.example.yaml`. Without the file, built-in
-defaults are used. Unknown keys are rejected, so the other sections below are planned and not accepted yet.
+(`provider`, `model`, `think`, `timeout_s`), `models.external` (`default`, `tiers`, `max_output_tokens`,
+`timeout_s`) and `budget` (`max_request_cost_usd`, `max_session_cost_usd`) sections; see `config.example.yaml`.
+`models.external` and `budget` are validated but not used yet: no command sends requests to an external model.
+Without the file, built-in defaults are used. Unknown keys are rejected, so the other sections below are planned
+and not accepted yet. Approval of external requests is always on and has no config switch.
 The full target configuration:
 
 ```yaml
@@ -164,7 +167,6 @@ routing:
 budget:
   max_request_cost_usd: 0.10
   max_session_cost_usd: 1.00
-  confirm_external_requests: true
 
 security:
   detect_secrets: true

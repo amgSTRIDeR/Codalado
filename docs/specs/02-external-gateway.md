@@ -54,7 +54,7 @@ class CostEstimator(Protocol):
 @dataclass(frozen=True)
 class SecretFinding:
     source: str            # "prompt" or the attachment path
-    kind: str              # pattern name ("anthropic_key", "aws_key_id", …) or "env_value"
+    kind: str              # pattern name ("sk_api_key", "aws_access_key_id", …) or "env_value"
 
 def is_forbidden_path(path: str) -> bool
 def scan(text: str, known_secrets: Iterable[str] = ()) -> list[str]   # kinds found
@@ -148,8 +148,9 @@ class Gateway:
 
 ### Tier, model and cost
 
-- `tiers` maps both `standard` and `advanced` to model names from `models.external.tiers`. A tier
-  without a model → refusal.
+- `tiers` maps tiers to model names from `models.external.tiers`. The config requires at least the
+  default tier; the other may be left out. A tier without a model (from the router or a tier
+  change on the approval screen) → refusal.
 - The estimate is an upper bound: input tokens of the exact messages plus `max_output_tokens`,
   priced by LiteLLM's model cost table. The request is sent with `max_tokens=max_output_tokens`,
   so the bound holds.
@@ -164,8 +165,8 @@ class Gateway:
   re-estimates, re-checks the budget and calls `approve` again; choosing the current tier again
   is treated as `cancel`. At most 3 approval rounds, then refusal.
 - `cancel`, an exception in `approve`, or any value that is not a `Choice` → nothing is sent.
-- Approval is always on. There is no config switch for it (the README's
-  `confirm_external_requests` is not implemented).
+- Approval is always on. There is no config switch for it (`confirm_external_requests` is not
+  part of the config; the schema rejects it).
 
 ### Usage
 
