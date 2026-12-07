@@ -10,15 +10,31 @@ so a typo fails loudly instead of being silently ignored.
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal, Self
 
 import yaml
-from pydantic import BaseModel, ConfigDict, PositiveFloat, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PositiveFloat,
+    PositiveInt,
+    StringConstraints,
+    ValidationError,
+    model_validator,
+)
 
+from codalado.llm import DEFAULT_TIMEOUT_S as DEFAULT_EXTERNAL_TIMEOUT_S
 from codalado.ollama import DEFAULT_CHAT_TIMEOUT_S
+from codalado.router import DEFAULT_TIER, ExternalTier
 
 DEFAULT_CONFIG_PATH = Path("config.yaml")
 DEFAULT_LOCAL_MODEL = "qwen3:8b"
+# Thinking models count reasoning against this limit: on 07.12.2026 claude-haiku-5-5
+# spent 1539 of 2048 tokens on reasoning and cut or emptied the answer.
+DEFAULT_MAX_OUTPUT_TOKENS = 8192
+
+ModelName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
 class _Strict(BaseModel):
@@ -36,12 +52,57 @@ class LocalModelConfig(_Strict):
     timeout_s: PositiveFloat = DEFAULT_CHAT_TIMEOUT_S
 
 
+class ExternalModelsConfig(_Strict):
+    """External models behind the External Gateway (LiteLLM model names).
+
+    The local model picks a tier, never a model name; the gateway maps the tier
+    to a model here. A tier without a model is refused by the gateway.
+    """
+
+    default: ExternalTier = DEFAULT_TIER
+    tiers: Annotated[dict[ExternalTier, ModelName], Field(min_length=1)]
+    # Also sent as max_tokens, so the pre-request cost estimate is an upper bound.
+    max_output_tokens: PositiveInt = DEFAULT_MAX_OUTPUT_TOKENS
+    timeout_s: PositiveFloat = DEFAULT_EXTERNAL_TIMEOUT_S
+
+    @model_validator(mode="after")
+    def _default_tier_has_a_model(self) -> Self:
+        if self.default not in self.tiers:
+            raise ValueError(f"default tier '{self.default}' has no model in tiers")
+        return self
+
+
+class BudgetConfig(_Strict):
+    """Spending limits for external requests, checked against the cost estimate.
+
+    Approval of each external request is not configurable: it is always on.
+    """
+
+    # Room for the advanced tier's upper bound at the default max_output_tokens.
+    max_request_cost_usd: PositiveFloat = 0.25
+    max_session_cost_usd: PositiveFloat = 1.00
+
+    @model_validator(mode="after")
+    def _request_within_session(self) -> Self:
+        if self.max_request_cost_usd > self.max_session_cost_usd:
+            raise ValueError("max_request_cost_usd must not exceed max_session_cost_usd")
+        return self
+
+
+class OutputConfig(_Strict):
+    # Language of answers shown to the user; external answers are translated into it.
+    language: Literal["ru", "en"] = "ru"
+
+
 class ModelsConfig(_Strict):
     local: LocalModelConfig = LocalModelConfig()
+    external: ExternalModelsConfig | None = None  # None: the external path is disabled
 
 
 class Config(_Strict):
     models: ModelsConfig = ModelsConfig()
+    budget: BudgetConfig = BudgetConfig()
+    output: OutputConfig = OutputConfig()
 
 
 class ConfigError(Exception):

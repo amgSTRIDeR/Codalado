@@ -20,23 +20,46 @@ External models never get direct shell or filesystem access.
 ## 2. Current status (important)
 
 - The project is in **early MVP development**. Implemented so far: `codalado doctor` (Python, config, Ollama and local model checks),
-  `codalado ask` (one question to the local model), `codalado chat` (local model, in-memory history via
-  `codalado.session.ChatSession`, `/exit` only, no streaming), configuration (`codalado.config`: optional `config.yaml`,
-  `models.local` section only),
+  `codalado ask` (one question to the local model), `codalado chat` (in-memory history via
+  `codalado.session.ChatSession`, `/usage` and `/exit`, no streaming; every message is routed: skill requests are
+  reported as not available yet, local and uncertain (`deny`) decisions are answered by the local model, external
+  ones go through the External Gateway with a Rich approval screen, and the translated answer joins the local
+  history), configuration (`codalado.config`: optional `config.yaml`, sections `models.local`, `models.external`,
+  `budget` and `output`),
   the Ollama client (`codalado.ollama`: model list, non-streaming chat with native tool calls, timeouts and
   error mapping, `OllamaClient`), the LiteLLM boundary (`codalado.llm`: error mapping, `ExternalClient` without
-  tools), the common client interface (`codalado.llm_base`: `ChatClient`, `ChatReply`, `LLMError`), the Task
+  tools, with a required `max_tokens` and reported usage, `LiteLLMEstimator` for pre-request cost bounds), the
+  common client interface (`codalado.llm_base`: `ChatClient`, `ChatReply`, `LLMError`, `Usage`, `CostEstimate`,
+  `CostEstimator`), session cost accounting (`codalado.usage`: `Budget`, `SessionUsage`), the External Gateway (`codalado.gateway`:
+  forbidden attachments, secret redaction and re-scan, tier → model, budget check, approval rounds), the Prompt
+  Processor (`codalado.prompt_processor`: prompt optimization and answer translation by the local model, with
+  fallback when code or identifiers change), the Task
   Router (`codalado.router`: skill rules, validated local-model decision with external `tier`, Ollama `decide`
-  adapter with structured outputs; not wired into the CLI yet, see `docs/specs/01-core-module.md`), secret
+  adapter with structured outputs, see `docs/specs/01-core-module.md`), secret
   redaction (`codalado.security`: provider error messages are redacted before they leave `codalado.llm`) and
-  offline test fixtures. Nothing in the CLI calls the external client yet: that waits for the External Gateway.
+  offline test fixtures. The chat's external path is covered by offline tests with mock clients only; it has not
+  been checked end to end against a real provider yet.
 - Tool calling check (01.12.2026): `qwen3:8b` returned a native `tool_calls` entry in a single run of
   `tests/test_ollama_real.py`. Reliability across many prompts has not been measured yet.
+- Real-model checks (07.12.2026): `tests/test_ollama_real.py`, `tests/test_router_real.py` (`qwen3:8b`) and
+  `tests/test_llm_real.py` (external request with `max_tokens` and reported usage) passed. A manual chat run on
+  `qwen3:8b` with the external request declined showed the approval screen end to end; it also showed the prompt
+  optimizer copying its own instruction into the rewrite, which led to the instruction-echo check and a shorter
+  instruction (manual sample: 5 of 6 prompts accepted, the one with a code block fell back to the original;
+  answer translation 3 of 3). Two approved requests from the chat (fixed prompt, no project data) then exposed
+  that the optimizer could send its own answer instead of the task, that a thinking model (`claude-haiku-5-5`)
+  spends most of `max_tokens` on reasoning (1539 of 2048) and may return an empty or truncated answer, and that
+  an empty answer was "translated" into invented text; all three are now rejected or reported.
+  With the raised defaults (`max_output_tokens` 8192, `max_request_cost_usd` 0.25, owner's decision 07.12.2026)
+  a chat request went through end to end in 75 s ($0.0041); the 8192-token answer was still cut (reported) and
+  its translation was rejected by the checks, so long answers are usually shown untranslated.
 - External request check (01.12.2026): `tests/test_llm_real.py` passed against an Anthropic model through LiteLLM
   with a fixed prompt and no project data.
 - Target version: `v0.1.0` (MVP: 24 working days + 8 reserve days, weekends included, 23.11–24.12.2026;
   release date is fixed, see the dated schedule in `MVP_PLAN.md`).
-- All MVP checklist items are open. **Do not mark an item as done or describe a feature in the README as working
+- MVP checklist items done (owner's decision, 07.12.2026): external LLM via LiteLLM, prompt optimization and
+  translation, session token and cost tracking, secret scanning and approval of every external request; the rest
+  are open. **Do not mark an item as done or describe a feature in the README as working
   until it is actually implemented and verified by tests.**
 - No license has been chosen (MIT is only a proposal). Do not add a license file without the owner's decision.
 
@@ -115,11 +138,11 @@ User/CLI → Orchestrator → Task Router ─┬─ Skill Engine (deterministic 
 | Security | Path restrictions, secret scanning, approvals (including before running generated code), temporary project copies |
 | Usage Tracker | Pre-request token/cost estimation, actual usage after the request |
 
-Current layout: flat modules in `src/codalado/` (`cli.py`, `config.py`, `session.py`, `ollama.py`, `llm.py`, `llm_base.py`, `router.py`, `security.py`), tests in `tests/`, CLI entry point
+Current layout: flat modules in `src/codalado/` (`cli.py`, `config.py`, `session.py`, `ollama.py`, `llm.py`, `llm_base.py`, `router.py`, `security.py`, `usage.py`, `gateway.py`, `prompt_processor.py`), tests in `tests/`, CLI entry point
 `codalado` declared in `pyproject.toml`. Splitting into `src/codalado/<module>/` packages is still only a suggestion.
 
 Layers ([ADR 0001](docs/adr/0001-architecture-and-ai-boundary.md)), enforced by import-linter (`make arch`):
-composition root (`__main__`, `cli`, `config`) → adapters (`ollama | llm`) → domain (`router | session | security`)
+composition root (`__main__`, `cli`, `config`) → adapters (`ollama | llm`) → domain (`gateway` → `router | session | security | usage | prompt_processor`)
 → ports (`llm_base`). The domain reaches models only through the ports (`ChatClient`, injected `decide`) and never
 imports LLM SDKs, `httpx`, Typer, Rich or YAML. **Add every new module to a layer in `[tool.importlinter]`**
 (`pyproject.toml`) in the same change; an unlisted module is not checked.

@@ -21,8 +21,11 @@ PROMPT = "Reply with the single word: pong"
 
 @pytest.mark.skipif(not MODEL, reason="CODALADO_TEST_EXTERNAL_MODEL is not set")
 def test_external_model_answers_fixed_prompt() -> None:
-    client = llm.ExternalClient(MODEL)
+    client = llm.ExternalClient(MODEL, max_tokens=16)
 
     reply = client.chat([{"role": "user", "content": PROMPT}])
 
     assert "pong" in reply.content.lower()
+    assert reply.usage is not None
+    assert reply.usage.input_tokens > 0
+    assert reply.usage.output_tokens > 0
