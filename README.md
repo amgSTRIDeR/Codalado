@@ -18,8 +18,8 @@ Cloud LLMs are useful for difficult software engineering problems, but many ever
 - [ ] Local LLM integration via Ollama and external LLM integration via LiteLLM.
 - [ ] Interactive CLI chat with in-memory conversation context.
 - [ ] Automatic task routing between tools, the local model, and external models.
-- [ ] Prompt optimization and optional translation with token and cost tracking.
-- [ ] Secret detection, outgoing request preview, and explicit external API approval.
+- [x] Prompt optimization and optional translation with token and cost tracking (long answers usually stay untranslated).
+- [x] Secret detection, outgoing request preview, and explicit external API approval.
 - [ ] Local code explanations and temporary educational comments.
 - [ ] Deterministic removal of educational comments.
 - [ ] Git status, diff, and Conventional Commit message generation.

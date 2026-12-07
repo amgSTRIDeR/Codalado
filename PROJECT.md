@@ -57,7 +57,9 @@ External models never get direct shell or filesystem access.
   with a fixed prompt and no project data.
 - Target version: `v0.1.0` (MVP: 24 working days + 8 reserve days, weekends included, 23.11–24.12.2026;
   release date is fixed, see the dated schedule in `MVP_PLAN.md`).
-- All MVP checklist items are open. **Do not mark an item as done or describe a feature in the README as working
+- MVP checklist items done (owner's decision, 07.12.2026): external LLM via LiteLLM, prompt optimization and
+  translation, session token and cost tracking, secret scanning and approval of every external request; the rest
+  are open. **Do not mark an item as done or describe a feature in the README as working
   until it is actually implemented and verified by tests.**
 - No license has been chosen (MIT is only a proposal). Do not add a license file without the owner's decision.
 
