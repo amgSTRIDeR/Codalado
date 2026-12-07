@@ -65,7 +65,7 @@ layers = [
     "config",
     "ollama | llm",
     "gateway",
-    "router | session | security | usage",
+    "router | session | security | usage | prompt_processor",
     "llm_base",
 ]
 
@@ -79,6 +79,7 @@ source_modules = [
     "codalado.session",
     "codalado.security",
     "codalado.usage",
+    "codalado.prompt_processor",
     "codalado.llm_base",
 ]
 forbidden_modules = [

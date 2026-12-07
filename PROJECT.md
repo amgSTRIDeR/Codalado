@@ -28,8 +28,9 @@ External models never get direct shell or filesystem access.
   tools, with a required `max_tokens` and reported usage, `LiteLLMEstimator` for pre-request cost bounds), the
   common client interface (`codalado.llm_base`: `ChatClient`, `ChatReply`, `LLMError`, `Usage`, `CostEstimate`,
   `CostEstimator`), session cost accounting (`codalado.usage`: `Budget`, `SessionUsage`), the External Gateway (`codalado.gateway`:
-  forbidden attachments, secret redaction and re-scan, tier → model, budget check, approval rounds; `codalado.usage`
-  and `codalado.gateway` are not wired into the CLI yet), the Task
+  forbidden attachments, secret redaction and re-scan, tier → model, budget check, approval rounds), the Prompt
+  Processor (`codalado.prompt_processor`: prompt optimization and answer translation by the local model, with
+  fallback when code or identifiers change; `usage`, `gateway` and `prompt_processor` are not wired into the CLI yet), the Task
   Router (`codalado.router`: skill rules, validated local-model decision with external `tier`, Ollama `decide`
   adapter with structured outputs; not wired into the CLI yet, see `docs/specs/01-core-module.md`), secret
   redaction (`codalado.security`: provider error messages are redacted before they leave `codalado.llm`) and
@@ -119,11 +120,11 @@ User/CLI → Orchestrator → Task Router ─┬─ Skill Engine (deterministic 
 | Security | Path restrictions, secret scanning, approvals (including before running generated code), temporary project copies |
 | Usage Tracker | Pre-request token/cost estimation, actual usage after the request |
 
-Current layout: flat modules in `src/codalado/` (`cli.py`, `config.py`, `session.py`, `ollama.py`, `llm.py`, `llm_base.py`, `router.py`, `security.py`, `usage.py`, `gateway.py`), tests in `tests/`, CLI entry point
+Current layout: flat modules in `src/codalado/` (`cli.py`, `config.py`, `session.py`, `ollama.py`, `llm.py`, `llm_base.py`, `router.py`, `security.py`, `usage.py`, `gateway.py`, `prompt_processor.py`), tests in `tests/`, CLI entry point
 `codalado` declared in `pyproject.toml`. Splitting into `src/codalado/<module>/` packages is still only a suggestion.
 
 Layers ([ADR 0001](docs/adr/0001-architecture-and-ai-boundary.md)), enforced by import-linter (`make arch`):
-composition root (`__main__`, `cli`, `config`) → adapters (`ollama | llm`) → domain (`gateway` → `router | session | security | usage`)
+composition root (`__main__`, `cli`, `config`) → adapters (`ollama | llm`) → domain (`gateway` → `router | session | security | usage | prompt_processor`)
 → ports (`llm_base`). The domain reaches models only through the ports (`ChatClient`, injected `decide`) and never
 imports LLM SDKs, `httpx`, Typer, Rich or YAML. **Add every new module to a layer in `[tool.importlinter]`**
 (`pyproject.toml`) in the same change; an unlisted module is not checked.

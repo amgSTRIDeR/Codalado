@@ -1,9 +1,11 @@
 # Spec 02 — External Gateway
 
-**Modules:** `src/codalado/gateway.py`, `src/codalado/usage.py`, `src/codalado/security.py`
+**Modules:** `src/codalado/gateway.py`, `src/codalado/usage.py`, `src/codalado/prompt_processor.py`,
+`src/codalado/security.py`
 (extended), `src/codalado/llm.py` (adapter additions), `src/codalado/llm_base.py` (port
 additions), `src/codalado/config.py` · **Tests:** `tests/test_gateway.py`,
-`tests/test_gateway_properties.py` (Hypothesis), `tests/test_usage.py`, `tests/test_security.py`,
+`tests/test_gateway_properties.py` (Hypothesis), `tests/test_usage.py`, `tests/test_prompt_processor.py`,
+`tests/test_security.py`,
 `tests/test_llm.py`, `tests/test_config.py` · **MVP plan:** days 8–10
 
 ## Purpose
@@ -192,22 +194,28 @@ class Gateway:
 - `optimize(prompt)` asks the local model to shorten the prompt and translate it to English,
   keeping requirements, code and identifiers.
 - The result is accepted only if every fenced code block, every inline code span and every
-  identifier-like token of the original (`snake_case`, `CamelCase`, dotted names, paths,
-  numbers) appears in it verbatim, and it is not empty; otherwise the original is used.
-  An `LLMError` from the local model also falls back to the original.
+  identifier-like token of the original (`snake_case`, `CamelCase`, ASCII dotted names, paths,
+  numbers) appears in it verbatim, and it is not blank; otherwise the original is used.
+  An `LLMError` from the local model also falls back to the original; other exceptions propagate.
+- `codalado.prompt_processor` provides `protected_fragments()`, `make_optimizer(client)` and
+  `make_translator(client, language)`; the local `ChatClient` is injected. The gateway does not
+  import it: the CLI passes the optimizer as `optimize`.
 - Optimization runs before secret scanning; the preview shows both the original and the sent
   prompt.
-- Translating the external answer to Russian (`output.language`) uses the same check on code
-  blocks and falls back to the untranslated answer.
+- Translating the external answer to Russian (`output.language`) uses the same check on fenced
+  code blocks and inline code (not on identifiers in prose) and falls back to the untranslated
+  answer. Supported languages: `ru` (translated) and `en` (returned as is); any other value is a
+  `ValueError`.
 
 ## Layers (ADR 0001)
 
 - `gateway` is a new domain layer above `router | session | security | usage`; it imports
   `security`, `usage`, `router` (for `ExternalTier`) and `llm_base` only.
-- `usage` is a domain sibling of `router`, `session` and `security`.
+- `usage` and `prompt_processor` are domain siblings of `router`, `session` and `security`;
+  `prompt_processor` imports `llm_base` only.
 - `CostEstimator`, `CostEstimate` and `Usage` are new ports in `llm_base`, added with their first
   consumer. The LiteLLM implementation (`LiteLLMEstimator`, usage extraction) lives in `llm.py`.
-- Both new modules are added to the `layers` and `domain-isolation` contracts in the same change.
+- The new modules are added to the `layers` and `domain-isolation` contracts in the same change.
 
 ## Config
 
