@@ -24,14 +24,20 @@ _TOKEN = re.compile(r"[\w./\\-]+")
 _TRAILING_PUNCTUATION = ".,;:!?-"
 _CAMEL_CASE = re.compile(r"[a-z][A-Z]|[A-Z][a-z0-9]+[A-Z]")
 
+# Deliberately short: qwen3:8b copied a longer list of rules into almost every rewrite
+# (0 of 5 accepted in a manual check on 07.12.2026, 5 of 6 with this wording). Code and
+# identifiers are protected by the deterministic check instead of by the wording.
 OPTIMIZE_PROMPT = (
-    "Rewrite the user's message as a task for another AI model: translate it to English "
-    "and make it concise. Keep every requirement and constraint. Copy code blocks, inline "
-    "code, identifiers, file paths and numbers exactly as written. Do not answer the task "
-    "and do not add requirements. Reply with the rewritten task only."
+    "You turn a developer's request into a short task statement in English for another "
+    "assistant. Output only that task statement."
 )
 
 _LANGUAGES = {"en": None, "ru": "Russian"}  # None: no translation needed
+
+# A rewrite that repeats this many consecutive words of its instruction (and the
+# original did not have them) has leaked the instruction into the result.
+_ECHO_WORDS = 5
+_WORD = re.compile(r"\w+")
 
 
 def _is_identifier_like(token: str) -> bool:
@@ -65,6 +71,16 @@ def protected_fragments(text: str, *, identifiers: bool = True) -> list[str]:
     return fragments
 
 
+def _word_runs(text: str) -> set[tuple[str, ...]]:
+    words = _WORD.findall(text.lower())
+    return {tuple(words[i : i + _ECHO_WORDS]) for i in range(len(words) - _ECHO_WORDS + 1)}
+
+
+def _echoes_instruction(instruction: str, original: str, candidate: str) -> bool:
+    leaked = _word_runs(instruction) - _word_runs(original)
+    return not leaked.isdisjoint(_word_runs(candidate))
+
+
 def _rewrite(
     client: ChatClient, instruction: str, text: str, *, identifiers: bool
 ) -> str:
@@ -76,6 +92,8 @@ def _rewrite(
         return text
     candidate = reply.content.strip()
     if not candidate:
+        return text
+    if _echoes_instruction(instruction, text, candidate):
         return text
     fragments = protected_fragments(text, identifiers=identifiers)
     return candidate if all(fragment in candidate for fragment in fragments) else text

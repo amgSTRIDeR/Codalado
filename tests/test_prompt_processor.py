@@ -10,7 +10,12 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from codalado.llm_base import ChatReply, LLMError
-from codalado.prompt_processor import make_optimizer, make_translator, protected_fragments
+from codalado.prompt_processor import (
+    OPTIMIZE_PROMPT,
+    make_optimizer,
+    make_translator,
+    protected_fragments,
+)
 
 
 class FakeClient:
@@ -113,6 +118,32 @@ def test_optimizer_accepts_a_rewrite_that_keeps_every_fragment() -> None:
 )
 def test_optimizer_falls_back_to_the_original_when_a_fragment_is_lost(rewrite) -> None:
     assert make_optimizer(FakeClient(rewrite))(ORIGINAL) == ORIGINAL
+
+
+def test_optimizer_falls_back_when_the_rewrite_echoes_its_instructions() -> None:
+    # Seen with qwen3:8b: the rewrite ended with a copy of the system prompt.
+    rewrite = (
+        "Explain why calculate_discount in src/shop/cart.py returns 0 for `VIP`. "
+        + OPTIMIZE_PROMPT.lower()
+    )
+
+    assert make_optimizer(FakeClient(rewrite))(ORIGINAL) == ORIGINAL
+
+
+def test_optimizer_accepts_instruction_words_that_the_original_already_had() -> None:
+    original = "Do not add requirements to the parser; explain calculate_total"
+    rewrite = "Do not add requirements to the parser. Explain calculate_total."
+
+    assert make_optimizer(FakeClient(rewrite))(original) == rewrite
+
+
+def test_translator_falls_back_when_the_translation_echoes_its_instructions() -> None:
+    translation = (
+        "Используйте `run()`:\n```python\nrun()\n```\nВсё хорошо. "
+        "Copy code blocks and inline code exactly, without translating them."
+    )
+
+    assert make_translator(FakeClient(translation), "ru")(ANSWER) == ANSWER
 
 
 def test_optimizer_falls_back_when_a_code_block_changes() -> None:

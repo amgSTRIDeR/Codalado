@@ -41,6 +41,12 @@ External models never get direct shell or filesystem access.
   been checked end to end against a real provider yet.
 - Tool calling check (01.12.2026): `qwen3:8b` returned a native `tool_calls` entry in a single run of
   `tests/test_ollama_real.py`. Reliability across many prompts has not been measured yet.
+- Real-model checks (07.12.2026): `tests/test_ollama_real.py`, `tests/test_router_real.py` (`qwen3:8b`) and
+  `tests/test_llm_real.py` (external request with `max_tokens` and reported usage) passed. A manual chat run on
+  `qwen3:8b` with the external request declined showed the approval screen end to end; it also showed the prompt
+  optimizer copying its own instruction into the rewrite, which led to the instruction-echo check and a shorter
+  instruction (manual sample: 5 of 6 prompts accepted, the one with a code block fell back to the original;
+  answer translation 3 of 3). No external request was sent from the chat yet.
 - External request check (01.12.2026): `tests/test_llm_real.py` passed against an Anthropic model through LiteLLM
   with a fixed prompt and no project data.
 - Target version: `v0.1.0` (MVP: 24 working days + 8 reserve days, weekends included, 23.11–24.12.2026;

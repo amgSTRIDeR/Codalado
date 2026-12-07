@@ -197,6 +197,9 @@ class Gateway:
   identifier-like token of the original (`snake_case`, `CamelCase`, ASCII dotted names, paths,
   numbers) appears in it verbatim, and it is not blank; otherwise the original is used.
   An `LLMError` from the local model also falls back to the original; other exceptions propagate.
+- A rewrite that repeats any run of 5 consecutive words of its own instruction which the original
+  did not contain has leaked the instruction (seen with `qwen3:8b`) and falls back to the original.
+  The same rule applies to answer translation.
 - `codalado.prompt_processor` provides `protected_fragments()`, `make_optimizer(client)` and
   `make_translator(client, language)`; the local `ChatClient` is injected. The gateway does not
   import it: the CLI passes the optimizer as `optimize`.
