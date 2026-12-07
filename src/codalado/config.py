@@ -30,7 +30,9 @@ from codalado.router import DEFAULT_TIER, ExternalTier
 
 DEFAULT_CONFIG_PATH = Path("config.yaml")
 DEFAULT_LOCAL_MODEL = "qwen3:8b"
-DEFAULT_MAX_OUTPUT_TOKENS = 2048
+# Thinking models count reasoning against this limit: on 07.12.2026 claude-haiku-5-5
+# spent 1539 of 2048 tokens on reasoning and cut or emptied the answer.
+DEFAULT_MAX_OUTPUT_TOKENS = 8192
 
 ModelName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
@@ -76,7 +78,8 @@ class BudgetConfig(_Strict):
     Approval of each external request is not configurable: it is always on.
     """
 
-    max_request_cost_usd: PositiveFloat = 0.10
+    # Room for the advanced tier's upper bound at the default max_output_tokens.
+    max_request_cost_usd: PositiveFloat = 0.25
     max_session_cost_usd: PositiveFloat = 1.00
 
     @model_validator(mode="after")

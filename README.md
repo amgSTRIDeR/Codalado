@@ -165,7 +165,7 @@ routing:
   max_tool_calls: 3
 
 budget:
-  max_request_cost_usd: 0.10
+  max_request_cost_usd: 0.25
   max_session_cost_usd: 1.00
 
 security:

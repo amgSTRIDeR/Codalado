@@ -50,6 +50,9 @@ External models never get direct shell or filesystem access.
   that the optimizer could send its own answer instead of the task, that a thinking model (`claude-haiku-5-5`)
   spends most of `max_tokens` on reasoning (1539 of 2048) and may return an empty or truncated answer, and that
   an empty answer was "translated" into invented text; all three are now rejected or reported.
+  With the raised defaults (`max_output_tokens` 8192, `max_request_cost_usd` 0.25, owner's decision 07.12.2026)
+  a chat request went through end to end in 75 s ($0.0041); the 8192-token answer was still cut (reported) and
+  its translation was rejected by the checks, so long answers are usually shown untranslated.
 - External request check (01.12.2026): `tests/test_llm_real.py` passed against an Anthropic model through LiteLLM
   with a fixed prompt and no project data.
 - Target version: `v0.1.0` (MVP: 24 working days + 8 reserve days, weekends included, 23.11–24.12.2026;

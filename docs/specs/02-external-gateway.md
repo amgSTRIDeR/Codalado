@@ -260,10 +260,10 @@ models:
     tiers:
       standard: anthropic/claude-haiku-5-5
       advanced: anthropic/claude-opus-5-5
-    max_output_tokens: 2048         # > 0; also the max_tokens of every request
+    max_output_tokens: 8192         # > 0; also the max_tokens of every request (reasoning included)
     timeout_s: 60
 budget:
-  max_request_cost_usd: 0.10        # > 0
+  max_request_cost_usd: 0.25        # > 0
   max_session_cost_usd: 1.00        # > 0
 output:
   language: ru                      # ru | en: language of answers shown to the user

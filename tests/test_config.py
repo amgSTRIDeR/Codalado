@@ -110,7 +110,7 @@ def test_external_models_are_disabled_by_default() -> None:
     config = load_config().config
 
     assert config.models.external is None
-    assert config.budget == BudgetConfig(max_request_cost_usd=0.10, max_session_cost_usd=1.00)
+    assert config.budget == BudgetConfig(max_request_cost_usd=0.25, max_session_cost_usd=1.00)
 
 
 def test_external_tiers_map_to_models(tmp_path) -> None:
@@ -134,7 +134,7 @@ def test_external_tiers_map_to_models(tmp_path) -> None:
             ExternalTier.STANDARD: "anthropic/claude-haiku-5-5",
             ExternalTier.ADVANCED: "anthropic/claude-opus-5-5",
         },
-        max_output_tokens=2048,
+        max_output_tokens=8192,
         timeout_s=60.0,
     )
     assert config.budget == BudgetConfig(max_request_cost_usd=0.5, max_session_cost_usd=0.5)

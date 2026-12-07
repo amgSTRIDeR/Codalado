@@ -15,11 +15,11 @@ models:
     tiers:                  # the local model picks a tier, never a model name
       standard: anthropic/claude-haiku-5-5   # LiteLLM model names
       advanced: anthropic/claude-opus-5-5
-    max_output_tokens: 2048 # also the max_tokens of every request (bounds the cost)
+    max_output_tokens: 8192 # max_tokens of every request (bounds the cost); includes reasoning
     timeout_s: 60
 
 budget:                     # checked against the cost estimate before approval
-  max_request_cost_usd: 0.10
+  max_request_cost_usd: 0.25
   max_session_cost_usd: 1.00
 
 output:
