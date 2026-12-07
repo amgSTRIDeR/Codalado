@@ -395,3 +395,8 @@ def _answer_externally(
     answer = translate(result.reply)
     session.record(text, answer)
     console.print(Markdown(answer))
+    if result.truncated:
+        err_console.print(
+            "[yellow]The answer was cut off at the output token limit.[/yellow] Raise "
+            "models.external.max_output_tokens in config.yaml for longer answers."
+        )

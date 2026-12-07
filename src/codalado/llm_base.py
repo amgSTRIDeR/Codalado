@@ -50,6 +50,7 @@ class ChatReply:
     content: str
     tool_calls: list[ToolCall]
     usage: Usage | None = None  # only the external adapter fills it
+    truncated: bool = False  # the answer was cut at the output token limit
 
 
 @dataclass(frozen=True)

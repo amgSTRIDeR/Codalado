@@ -115,6 +115,30 @@ def test_external_client_returns_reply_with_usage(fake_llm, priced_model) -> Non
     priced_model.assert_called_with("openai/test-model")
 
 
+def test_external_client_marks_an_answer_cut_at_max_tokens(fake_llm) -> None:
+    fake_llm.finish_reason = "length"
+    client = llm.ExternalClient("openai/test-model", max_tokens=16)
+
+    reply = client.chat(MESSAGES)
+
+    assert reply.truncated is True
+
+
+def test_external_client_answer_is_not_truncated_by_default(fake_llm) -> None:
+    assert llm.ExternalClient("openai/test-model", max_tokens=16).chat(MESSAGES).truncated is False
+
+
+@pytest.mark.parametrize("content", [None, "", "  \n"], ids=["none", "empty", "blank"])
+def test_external_client_rejects_an_empty_answer(fake_llm, content) -> None:
+    # Seen with a thinking model: all output tokens went to reasoning, no text came back.
+    fake_llm.reply = content
+    fake_llm.finish_reason = "length"
+    client = llm.ExternalClient("openai/test-model", max_tokens=16)
+
+    with pytest.raises(llm.ExternalLLMError, match="empty answer.*max_output_tokens"):
+        client.chat(MESSAGES)
+
+
 def test_external_client_requires_max_tokens() -> None:
     with pytest.raises(TypeError):
         llm.ExternalClient("openai/test-model")  # type: ignore[call-arg]

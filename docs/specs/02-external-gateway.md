@@ -41,6 +41,7 @@ class ChatReply:
     content: str
     tool_calls: list[ToolCall]
     usage: Usage | None = None      # new, optional: only the external adapter fills it
+    truncated: bool = False         # the answer was cut at max_tokens (finish_reason "length")
 
 @dataclass(frozen=True)
 class CostEstimate:
@@ -109,6 +110,7 @@ class GatewayResult:
     reply: str | None      # None when not sent
     reason: str            # refusal reason or "sent"
     usage: Usage | None
+    truncated: bool = False  # copied from the reply
 
 class Gateway:
     def __init__(self, *, client_for: Callable[[str], ChatClient], estimator: CostEstimator,
@@ -188,6 +190,10 @@ class Gateway:
 - A request that fails after sending (`LLMError`) is recorded with the estimate as its cost and
   zero output tokens: the provider may have charged for it, and the budget must stay conservative.
 - `/usage` in chat shows `requests`, tokens and `cost_usd` of the session.
+- An empty or blank answer is an `ExternalLLMError` raised by `ExternalClient` (seen with a thinking
+  model that spent all output tokens on reasoning): it is recorded like any failed request and never
+  translated. An answer cut at `max_tokens` is shown with a warning to raise `max_output_tokens`.
+  Thinking models count reasoning tokens against `max_tokens`.
 
 ### Prompt optimization (step 6; may be cut, `MVP_PLAN.md` §7)
 
@@ -200,6 +206,9 @@ class Gateway:
 - A rewrite that repeats any run of 5 consecutive words of its own instruction which the original
   did not contain has leaked the instruction (seen with `qwen3:8b`) and falls back to the original.
   The same rule applies to answer translation.
+- A prompt rewrite must also be at most 1.5 times the original's length (+ 20 characters) and at most
+  20% Cyrillic letters; otherwise the local model did something else (seen: it answered the task
+  itself) and the original is used.
 - `codalado.prompt_processor` provides `protected_fragments()`, `make_optimizer(client)` and
   `make_translator(client, language)`; the local `ChatClient` is injected. The gateway does not
   import it: the CLI passes the optimizer as `optimize`.
@@ -207,7 +216,9 @@ class Gateway:
   prompt.
 - Translating the external answer to Russian (`output.language`) uses the same check on fenced
   code blocks and inline code (not on identifiers in prose) and falls back to the untranslated
-  answer. Supported languages: `ru` (translated) and `en` (returned as is); any other value is a
+  answer. A blank answer is returned as is without calling the model. A translation must contain
+  exactly the original's code blocks and inline code (no new ones) and be 0.5–2 times its length
+  (± 20 characters). Supported languages: `ru` (translated) and `en` (returned as is); any other value is a
   `ValueError`.
 
 ## CLI (step 7)

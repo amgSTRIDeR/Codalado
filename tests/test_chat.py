@@ -329,6 +329,33 @@ def test_external_error_is_reported_and_the_chat_continues(ollama_api, external)
     assert fake.chat_contents(1) == ["hello"]
 
 
+def test_truncated_external_answer_is_shown_with_a_warning(ollama_api, external) -> None:
+    external.finish_reason = "length"
+    FakeOllama(ollama_api, decisions=[EXTERNAL], replies=["Design it", "Частичный дизайн"])
+
+    result = runner.invoke(app, ["chat"], input="Design it\ny\n/exit\n")
+
+    assert result.exit_code == 0, result.output
+    assert "Частичный дизайн" in result.stdout
+    assert "cut off" in result.stderr
+    assert "max_output_tokens" in result.stderr
+
+
+def test_empty_external_answer_is_an_error_and_is_not_translated(ollama_api, external) -> None:
+    external.reply = ""
+    external.finish_reason = "length"
+    fake = FakeOllama(ollama_api, decisions=[EXTERNAL], replies=["Design it"])
+
+    result = runner.invoke(app, ["chat"], input="Design it\ny\n/usage\n/exit\n")
+
+    assert result.exit_code == 0, result.output
+    assert "External model error" in result.stderr
+    assert "empty answer" in result.stderr
+    assert len(fake.chat_requests) == 1  # the optimizer only, no translation
+    # The failed request still counts against the budget.
+    assert "External requests: 1" in result.stdout
+
+
 def test_usage_shows_the_session_totals(ollama_api, external) -> None:
     FakeOllama(ollama_api, decisions=[EXTERNAL], replies=["Design it", "Дизайн"])
 

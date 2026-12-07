@@ -97,12 +97,13 @@ def fake_llm(mocker) -> MagicMock:
 
     Set ``fake_llm.reply = "..."`` to change the answer and
     ``fake_llm.usage = (prompt_tokens, completion_tokens)`` (or ``None``) to change
-    the reported token usage.
+    the reported token usage. ``fake_llm.finish_reason`` defaults to ``"stop"``.
     """
 
     def _respond(**_kwargs):
         message = SimpleNamespace(content=fake.reply)
-        response = SimpleNamespace(choices=[SimpleNamespace(message=message)])
+        choice = SimpleNamespace(message=message, finish_reason=fake.finish_reason)
+        response = SimpleNamespace(choices=[choice])
         if fake.usage is not None:
             prompt_tokens, completion_tokens = fake.usage
             response.usage = SimpleNamespace(
@@ -113,4 +114,5 @@ def fake_llm(mocker) -> MagicMock:
     fake = mocker.patch("codalado.llm._litellm_completion", side_effect=_respond)
     fake.reply = "fake reply"
     fake.usage = (12, 3)
+    fake.finish_reason = "stop"
     return fake

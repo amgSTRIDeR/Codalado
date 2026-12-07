@@ -146,6 +146,36 @@ def test_translator_falls_back_when_the_translation_echoes_its_instructions() ->
     assert make_translator(FakeClient(translation), "ru")(ANSWER) == ANSWER
 
 
+def test_optimizer_falls_back_when_the_local_model_answers_the_task() -> None:
+    # Seen with qwen3:8b on 07.12.2026: instead of a rewrite it sent its own answer.
+    original = (
+        "Спроектируй архитектуру системы плагинов для большого многомодульного приложения "
+        "на Python: загрузка, изоляция, версионирование API, миграции между мажорными "
+        "версиями. Ответь кратко, не больше 10 пунктов."
+    )
+    answer = "\n".join(
+        f"{number}. Реализовать подсистему номер {number} с поддержкой загрузки, изоляции "
+        "и версионирования плагинов."
+        for number in range(1, 11)
+    )
+
+    assert make_optimizer(FakeClient(answer))(original) == original
+
+
+def test_optimizer_falls_back_when_the_rewrite_is_much_longer() -> None:
+    original = "Explain calculate_total briefly"
+    rewrite = "Explain calculate_total briefly. " + "Also describe every edge case. " * 5
+
+    assert make_optimizer(FakeClient(rewrite))(original) == original
+
+
+def test_optimizer_falls_back_when_the_rewrite_is_not_english() -> None:
+    original = "Объясни, как работает calculate_total, и предложи упрощение"
+    rewrite = "Объясни работу calculate_total и упрости"
+
+    assert make_optimizer(FakeClient(rewrite))(original) == original
+
+
 def test_optimizer_falls_back_when_a_code_block_changes() -> None:
     original = "Почему падает?\n```python\nprint(1)\n```"
 
@@ -189,6 +219,38 @@ def test_translator_accepts_a_translation_that_keeps_code() -> None:
 )
 def test_translator_falls_back_to_the_answer_when_code_changes(translation) -> None:
     assert make_translator(FakeClient(translation), "ru")(ANSWER) == ANSWER
+
+
+def test_translator_falls_back_when_the_translation_adds_code() -> None:
+    # Seen with qwen3:8b on 07.12.2026: a long answer "translated" into a code snippet.
+    answer = "Use a registry of plugins. " * 40
+    replacement = '```python\ndef hello_world():\n    print("Hello, world!")\n```'
+
+    assert make_translator(FakeClient(replacement), "ru")(answer) == answer
+
+
+def test_translator_falls_back_when_the_translation_adds_inline_code() -> None:
+    answer = "Everything is fine."
+
+    assert make_translator(FakeClient("Всё хорошо, вызовите `rm`."), "ru")(answer) == answer
+
+
+@pytest.mark.parametrize(
+    "translation", ["Да.", "Используйте реестр плагинов. " * 30], ids=["too-short", "too-long"]
+)
+def test_translator_falls_back_when_the_length_is_implausible(translation) -> None:
+    answer = "Use a registry of plugins and version its API with semantic versioning."
+
+    assert make_translator(FakeClient(translation), "ru")(answer) == answer
+
+
+@pytest.mark.parametrize("answer", ["", "  \n"], ids=["empty", "blank"])
+def test_translator_returns_a_blank_answer_without_calling_the_model(answer) -> None:
+    # An empty input lets a small model invent any "translation".
+    client = FakeClient("def hello_world(): ...")
+
+    assert make_translator(client, "ru")(answer) == answer
+    assert client.requests == []
 
 
 def test_translator_falls_back_when_the_local_model_fails() -> None:

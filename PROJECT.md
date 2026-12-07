@@ -46,7 +46,10 @@ External models never get direct shell or filesystem access.
   `qwen3:8b` with the external request declined showed the approval screen end to end; it also showed the prompt
   optimizer copying its own instruction into the rewrite, which led to the instruction-echo check and a shorter
   instruction (manual sample: 5 of 6 prompts accepted, the one with a code block fell back to the original;
-  answer translation 3 of 3). No external request was sent from the chat yet.
+  answer translation 3 of 3). Two approved requests from the chat (fixed prompt, no project data) then exposed
+  that the optimizer could send its own answer instead of the task, that a thinking model (`claude-haiku-5-5`)
+  spends most of `max_tokens` on reasoning (1539 of 2048) and may return an empty or truncated answer, and that
+  an empty answer was "translated" into invented text; all three are now rejected or reported.
 - External request check (01.12.2026): `tests/test_llm_real.py` passed against an Anthropic model through LiteLLM
   with a fixed prompt and no project data.
 - Target version: `v0.1.0` (MVP: 24 working days + 8 reserve days, weekends included, 23.11–24.12.2026;

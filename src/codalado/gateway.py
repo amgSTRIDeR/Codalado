@@ -97,6 +97,7 @@ class GatewayResult:
     reply: str | None  # None when not sent
     reason: str  # refusal reason or "sent"
     usage: Usage | None
+    truncated: bool = False  # the answer was cut at max_output_tokens
 
 
 def _refuse(reason: str) -> GatewayResult:
@@ -209,4 +210,10 @@ class Gateway:
             self.session.record(estimate, None)
             raise
         self.session.record(estimate, reply.usage)
-        return GatewayResult(sent=True, reply=reply.content, reason="sent", usage=reply.usage)
+        return GatewayResult(
+            sent=True,
+            reply=reply.content,
+            reason="sent",
+            usage=reply.usage,
+            truncated=reply.truncated,
+        )

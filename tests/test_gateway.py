@@ -125,7 +125,11 @@ def test_approved_request_sends_exactly_the_previewed_messages() -> None:
     result = h.send()
 
     assert result == GatewayResult(
-        sent=True, reply="answer", reason="sent", usage=Usage(100, 20, cost_usd=0.004)
+        sent=True,
+        reply="answer",
+        reason="sent",
+        usage=Usage(100, 20, cost_usd=0.004),
+        truncated=False,
     )
     (preview,) = h.approve.previews
     assert [client.model for client in h.clients] == [STANDARD_MODEL]
@@ -308,6 +312,15 @@ def test_budget_is_checked_again_after_a_tier_change() -> None:
     assert "limit" in result.reason
     assert len(h.approve.previews) == 1
     assert h.clients == []
+
+
+def test_a_truncated_answer_is_reported() -> None:
+    h = Harness(Choice.SEND, reply=ChatReply("partial", [], Usage(100, 256, 0.01), truncated=True))
+
+    result = h.send()
+
+    assert result.sent is True
+    assert result.truncated is True
 
 
 def test_successful_request_is_recorded_in_the_session() -> None:

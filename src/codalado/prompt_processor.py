@@ -37,6 +37,15 @@ _LANGUAGES = {"en": None, "ru": "Russian"}  # None: no translation needed
 # A rewrite that repeats this many consecutive words of its instruction (and the
 # original did not have them) has leaked the instruction into the result.
 _ECHO_WORDS = 5
+
+# Plausibility bounds of a rewrite, in characters. A prompt rewrite must shorten
+# (translation to English may add a little); a translation keeps roughly the size.
+MAX_REWRITE_GROWTH = 1.5
+MIN_TRANSLATION_RATIO = 0.5
+MAX_TRANSLATION_RATIO = 2.0
+LENGTH_SLACK = 20
+# Share of Cyrillic letters above which a prompt rewrite was not translated to English.
+MAX_CYRILLIC_SHARE = 0.2
 _WORD = re.compile(r"\w+")
 
 
@@ -82,7 +91,7 @@ def _echoes_instruction(instruction: str, original: str, candidate: str) -> bool
 
 
 def _rewrite(
-    client: ChatClient, instruction: str, text: str, *, identifiers: bool
+    client: ChatClient, instruction: str, text: str, accept: Callable[[str, str], bool]
 ) -> str:
     try:
         reply = client.chat(
@@ -91,19 +100,51 @@ def _rewrite(
     except LLMError:
         return text
     candidate = reply.content.strip()
-    if not candidate:
+    if not candidate or _echoes_instruction(instruction, text, candidate):
         return text
-    if _echoes_instruction(instruction, text, candidate):
-        return text
-    fragments = protected_fragments(text, identifiers=identifiers)
-    return candidate if all(fragment in candidate for fragment in fragments) else text
+    return candidate if accept(text, candidate) else text
+
+
+def _cyrillic_share(text: str) -> float:
+    letters = [char for char in text if char.isalpha()]
+    if not letters:
+        return 0.0
+    return sum("\u0400" <= char <= "\u04ff" for char in letters) / len(letters)
+
+
+def _is_task_rewrite(original: str, candidate: str) -> bool:
+    """A rewrite keeps every protected fragment, is English and does not grow.
+
+    Growth and a non-English result both mean the local model did something else,
+    e.g. answered the task itself (seen with qwen3:8b).
+    """
+    return (
+        len(candidate) <= len(original) * MAX_REWRITE_GROWTH + LENGTH_SLACK
+        and _cyrillic_share(candidate) <= MAX_CYRILLIC_SHARE
+        and all(fragment in candidate for fragment in protected_fragments(original))
+    )
+
+
+def _is_translation(original: str, candidate: str) -> bool:
+    """A translation has exactly the original's code and a plausible length.
+
+    Identifiers in prose may legitimately be translated; code must neither change
+    nor appear from nowhere.
+    """
+    return (
+        len(original) * MIN_TRANSLATION_RATIO - LENGTH_SLACK
+        <= len(candidate)
+        <= len(original) * MAX_TRANSLATION_RATIO + LENGTH_SLACK
+        and sorted(protected_fragments(candidate, identifiers=False))
+        == sorted(protected_fragments(original, identifiers=False))
+    )
 
 
 def make_optimizer(client: ChatClient) -> Callable[[str], str]:
     """``optimize(prompt)`` for the External Gateway; falls back to the prompt itself."""
 
     def optimize(prompt: str) -> str:
-        return _rewrite(client, OPTIMIZE_PROMPT, prompt, identifiers=True)
+        return _rewrite(client, OPTIMIZE_PROMPT, prompt, _is_task_rewrite)
 
     return optimize
 
@@ -119,9 +160,9 @@ def make_translator(client: ChatClient, language: str) -> Callable[[str], str]:
     )
 
     def translate(answer: str) -> str:
-        if name is None:
+        # A blank input lets a small model invent any "translation".
+        if name is None or not answer.strip():
             return answer
-        # Identifiers in prose may legitimately be translated; code must not change.
-        return _rewrite(client, instruction, answer, identifiers=False)
+        return _rewrite(client, instruction, answer, _is_translation)
 
     return translate

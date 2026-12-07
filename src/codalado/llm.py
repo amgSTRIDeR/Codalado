@@ -160,5 +160,17 @@ class ExternalClient:
         response = _send(
             messages, model=self.model, timeout=self.timeout, max_tokens=self.max_tokens
         )
-        content = response.choices[0].message.content or ""
-        return ChatReply(content=content, tool_calls=[], usage=_usage(self.model, response))
+        choice = response.choices[0]
+        content = choice.message.content or ""
+        if not content.strip():
+            # Thinking models count reasoning against max_tokens and may spend all of it.
+            raise ExternalLLMError(
+                f"the model returned an empty answer (finish_reason={choice.finish_reason}); "
+                "raise models.external.max_output_tokens if it spent them on reasoning"
+            )
+        return ChatReply(
+            content=content,
+            tool_calls=[],
+            usage=_usage(self.model, response),
+            truncated=choice.finish_reason == "length",
+        )
