@@ -58,14 +58,16 @@ name = "Layers: composition root > adapters > domain > ports"
 type = "layers"
 containers = ["codalado"]
 # Higher layers may import lower ones, never the reverse. "|" marks independent
-# siblings: the Ollama and LiteLLM adapters must not import each other.
+# siblings: the Ollama, LiteLLM and process adapters must not import each other.
 layers = [
     "__main__",
     "cli",
     "config",
-    "ollama | llm",
+    "ollama | llm | runner",
     "gateway",
-    "router | session | security | usage | prompt_processor",
+    "router | session | usage | prompt_processor | skills | workspace | languages",
+    # Pure secret and path rules, shared by the whole domain and the adapters.
+    "security",
     "llm_base",
 ]
 
@@ -80,6 +82,9 @@ source_modules = [
     "codalado.security",
     "codalado.usage",
     "codalado.prompt_processor",
+    "codalado.skills",
+    "codalado.workspace",
+    "codalado.languages",
     "codalado.llm_base",
 ]
 forbidden_modules = [
@@ -87,6 +92,7 @@ forbidden_modules = [
     "codalado.config",
     "codalado.ollama",
     "codalado.llm",
+    "codalado.runner",
     "ollama",
     "litellm",
     "httpx",
