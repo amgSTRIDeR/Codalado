@@ -37,8 +37,8 @@ External models never get direct shell or filesystem access.
   Router (`codalado.router`: skill rules, validated local-model decision with external `tier`, Ollama `decide`
   adapter with structured outputs, see `docs/specs/01-core-module.md`), secret
   redaction (`codalado.security`: provider error messages are redacted before they leave `codalado.llm`) and
-  offline test fixtures. The chat's external path is covered by offline tests with mock clients only; it has not
-  been checked end to end against a real provider yet.
+  offline test fixtures. The chat's external path is covered by offline tests with mock clients and was checked
+  end to end against a real provider once (07.12.2026, see below).
 - Tool calling check (01.12.2026): `qwen3:8b` returned a native `tool_calls` entry in a single run of
   `tests/test_ollama_real.py`. Reliability across many prompts has not been measured yet.
 - Real-model checks (07.12.2026): `tests/test_ollama_real.py`, `tests/test_router_real.py` (`qwen3:8b`) and
@@ -57,9 +57,11 @@ External models never get direct shell or filesystem access.
   with a fixed prompt and no project data.
 - Target version: `v0.1.0` (MVP: 24 working days + 8 reserve days, weekends included, 23.11–24.12.2026;
   release date is fixed, see the dated schedule in `MVP_PLAN.md`).
-- MVP checklist items done (owner's decision, 07.12.2026): external LLM via LiteLLM, prompt optimization and
-  translation, session token and cost tracking, secret scanning and approval of every external request; the rest
-  are open. **Do not mark an item as done or describe a feature in the README as working
+- MVP checklist items done (owner's decisions, 07.12 and 08.12.2026): Ollama connection, CLI and interactive chat
+  with in-memory context, automatic routing (accuracy not measured yet), external LLM via LiteLLM, prompt
+  optimization and translation, session token and cost tracking, secret scanning and approval of every external
+  request; the rest are open. The owner allows agents to mark further items once they are implemented and
+  verified by tests. **Do not mark an item as done or describe a feature in the README as working
   until it is actually implemented and verified by tests.**
 - No license has been chosen (MIT is only a proposal). Do not add a license file without the owner's decision.
 
