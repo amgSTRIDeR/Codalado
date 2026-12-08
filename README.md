@@ -2,7 +2,7 @@
 
 A local-first AI coding assistant that routes everyday development tasks to a local LLM or deterministic tools and delegates complex requests to external LLMs when needed.
 
-**Project status:** MVP in development (`v0.1.0`). Implemented so far: `codalado doctor`, `codalado ask` (one question to the local model), `codalado chat` (interactive chat; every message is routed by the local model, complex tasks can go to an external model only through the External Gateway with a payload preview, cost estimate and explicit approval; history kept in memory) and reading `config.yaml`. The external path is covered by offline tests with mock clients; it has not yet been checked end to end against a real provider. The rest of this README describes the target design and CLI; other commands, installation steps, and features below are not yet implemented.
+**Project status:** MVP in development (`v0.1.0`). Implemented so far: `codalado doctor`, `codalado ask` (one question to the local model), `codalado chat` (interactive chat; every message is routed by the local model, complex tasks can go to an external model only through the External Gateway with a payload preview, cost estimate and explicit approval; history kept in memory) and reading `config.yaml`. The external path is covered by offline tests with mock clients and was checked end to end once against a real provider (Anthropic via LiteLLM); long answers are cut at the output limit and usually shown untranslated. The rest of this README describes the target design and CLI; other commands, installation steps, and features below are not yet implemented.
 
 ## Motivation
 

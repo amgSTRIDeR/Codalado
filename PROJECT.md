@@ -36,9 +36,13 @@ External models never get direct shell or filesystem access.
   fallback when code or identifiers change), the Task
   Router (`codalado.router`: skill rules, validated local-model decision with external `tier`, Ollama `decide`
   adapter with structured outputs, see `docs/specs/01-core-module.md`), secret
-  redaction (`codalado.security`: provider error messages are redacted before they leave `codalado.llm`) and
-  offline test fixtures. The chat's external path is covered by offline tests with mock clients only; it has not
-  been checked end to end against a real provider yet.
+  redaction (`codalado.security`: provider error messages are redacted before they leave `codalado.llm`), the
+  Skill Engine foundation (`docs/specs/03-skill-engine.md`: workspace path confinement in `codalado.workspace`,
+  the skill registry with strict argument schemas and approval of mutating skills in `codalado.skills`, the
+  command runner without shell or secrets in `codalado.runner`, the Python language pack and monorepo project
+  roots in `codalado.languages`; no skills are registered or wired into the chat yet) and
+  offline test fixtures. The chat's external path is covered by offline tests with mock clients and was checked
+  end to end against a real provider once (07.12.2026, see below).
 - Tool calling check (01.12.2026): `qwen3:8b` returned a native `tool_calls` entry in a single run of
   `tests/test_ollama_real.py`. Reliability across many prompts has not been measured yet.
 - Real-model checks (07.12.2026): `tests/test_ollama_real.py`, `tests/test_router_real.py` (`qwen3:8b`) and
@@ -57,9 +61,11 @@ External models never get direct shell or filesystem access.
   with a fixed prompt and no project data.
 - Target version: `v0.1.0` (MVP: 24 working days + 8 reserve days, weekends included, 23.11–24.12.2026;
   release date is fixed, see the dated schedule in `MVP_PLAN.md`).
-- MVP checklist items done (owner's decision, 07.12.2026): external LLM via LiteLLM, prompt optimization and
-  translation, session token and cost tracking, secret scanning and approval of every external request; the rest
-  are open. **Do not mark an item as done or describe a feature in the README as working
+- MVP checklist items done (owner's decisions, 07.12 and 08.12.2026): Ollama connection, CLI and interactive chat
+  with in-memory context, automatic routing (accuracy not measured yet), external LLM via LiteLLM, prompt
+  optimization and translation, session token and cost tracking, secret scanning and approval of every external
+  request; the rest are open. The owner allows agents to mark further items once they are implemented and
+  verified by tests. **Do not mark an item as done or describe a feature in the README as working
   until it is actually implemented and verified by tests.**
 - No license has been chosen (MIT is only a proposal). Do not add a license file without the owner's decision.
 
@@ -138,12 +144,13 @@ User/CLI → Orchestrator → Task Router ─┬─ Skill Engine (deterministic 
 | Security | Path restrictions, secret scanning, approvals (including before running generated code), temporary project copies |
 | Usage Tracker | Pre-request token/cost estimation, actual usage after the request |
 
-Current layout: flat modules in `src/codalado/` (`cli.py`, `config.py`, `session.py`, `ollama.py`, `llm.py`, `llm_base.py`, `router.py`, `security.py`, `usage.py`, `gateway.py`, `prompt_processor.py`), tests in `tests/`, CLI entry point
+Current layout: flat modules in `src/codalado/` (`cli.py`, `config.py`, `session.py`, `ollama.py`, `llm.py`, `llm_base.py`, `router.py`, `security.py`, `usage.py`, `gateway.py`, `prompt_processor.py`, `skills.py`, `workspace.py`, `languages.py`, `runner.py`), tests in `tests/`, CLI entry point
 `codalado` declared in `pyproject.toml`. Splitting into `src/codalado/<module>/` packages is still only a suggestion.
 
 Layers ([ADR 0001](docs/adr/0001-architecture-and-ai-boundary.md)), enforced by import-linter (`make arch`):
-composition root (`__main__`, `cli`, `config`) → adapters (`ollama | llm`) → domain (`gateway` → `router | session | security | usage | prompt_processor`)
-→ ports (`llm_base`). The domain reaches models only through the ports (`ChatClient`, injected `decide`) and never
+composition root (`__main__`, `cli`, `config`) → adapters (`ollama | llm | runner`) → domain (`gateway` →
+`router | session | usage | prompt_processor | skills | workspace | languages` → `security`) → ports (`llm_base`).
+Only `runner` starts processes. The domain reaches models only through the ports (`ChatClient`, injected `decide`) and never
 imports LLM SDKs, `httpx`, Typer, Rich or YAML. **Add every new module to a layer in `[tool.importlinter]`**
 (`pyproject.toml`) in the same change; an unlisted module is not checked.
 

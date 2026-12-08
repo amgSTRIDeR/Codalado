@@ -122,3 +122,12 @@ class SecretFinding:
 
     source: str  # "prompt" or the attachment path
     kind: str  # a pattern name such as "sk_api_key", or ENV_VALUE_KIND
+
+
+def without_secret_env(environ: Mapping[str, str]) -> dict[str, str]:
+    """A copy of ``environ`` without credential variables, for child processes."""
+    return {
+        name: value
+        for name, value in environ.items()
+        if not name.upper().endswith(_SECRET_ENV_SUFFIXES)
+    }
