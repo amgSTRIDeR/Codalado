@@ -16,6 +16,9 @@
 *.local.yaml
 *.local.yml
 
+# Local Codalado data: code index (built per machine, may quote any project file)
+.codalado/
+
 # Keys, certificates and keystores
 *.pem
 *.key

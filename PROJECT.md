@@ -40,7 +40,11 @@ External models never get direct shell or filesystem access.
   Skill Engine foundation (`docs/specs/03-skill-engine.md`: workspace path confinement in `codalado.workspace`,
   the skill registry with strict argument schemas and approval of mutating skills in `codalado.skills`, the
   command runner without shell or secrets in `codalado.runner`, the Python language pack and monorepo project
-  roots in `codalado.languages`; no skills are registered or wired into the chat yet) and
+  roots in `codalado.languages`; no skills are registered or wired into the chat yet), the lexical part of the
+  code index (`docs/specs/04-code-index.md`: file selection through `git ls-files` in `codalado.git`, tree-sitter
+  chunking of Python and line windows in `codalado.chunking`, BM25 in `codalado.bm25`, storage in
+  `.codalado/index/` in `codalado.index`; `codalado index build|status` and `codalado search --lexical`;
+  embeddings, incremental updates and hybrid search are not implemented yet) and
   offline test fixtures. The chat's external path is covered by offline tests with mock clients and was checked
   end to end against a real provider once (07.12.2026, see below).
 - Tool calling check (01.12.2026): `qwen3:8b` returned a native `tool_calls` entry in a single run of
@@ -144,13 +148,13 @@ User/CLI → Orchestrator → Task Router ─┬─ Skill Engine (deterministic 
 | Security | Path restrictions, secret scanning, approvals (including before running generated code), temporary project copies |
 | Usage Tracker | Pre-request token/cost estimation, actual usage after the request |
 
-Current layout: flat modules in `src/codalado/` (`cli.py`, `config.py`, `session.py`, `ollama.py`, `llm.py`, `llm_base.py`, `router.py`, `security.py`, `usage.py`, `gateway.py`, `prompt_processor.py`, `skills.py`, `workspace.py`, `languages.py`, `runner.py`), tests in `tests/`, CLI entry point
+Current layout: flat modules in `src/codalado/` (`cli.py`, `config.py`, `session.py`, `ollama.py`, `llm.py`, `llm_base.py`, `router.py`, `security.py`, `usage.py`, `gateway.py`, `prompt_processor.py`, `skills.py`, `workspace.py`, `languages.py`, `runner.py`, `git.py`, `chunking.py`, `bm25.py`, `index.py`), tests in `tests/`, CLI entry point
 `codalado` declared in `pyproject.toml`. Splitting into `src/codalado/<module>/` packages is still only a suggestion.
 
 Layers ([ADR 0001](docs/adr/0001-architecture-and-ai-boundary.md)), enforced by import-linter (`make arch`):
-composition root (`__main__`, `cli`, `config`) → adapters (`ollama | llm | runner`) → domain (`gateway` →
-`router | session | usage | prompt_processor | skills | workspace | languages` → `security`) → ports (`llm_base`).
-Only `runner` starts processes. The domain reaches models only through the ports (`ChatClient`, injected `decide`) and never
+composition root (`__main__`, `cli`, `config`) → adapters (`git` → `ollama | llm | runner`) → domain
+(`gateway | index` → `router | session | usage | prompt_processor | skills | chunking | bm25` →
+`workspace | languages` → `security`) → ports (`llm_base`). Only `runner` starts processes (`git` goes through it). The domain reaches models only through the ports (`ChatClient`, injected `decide`) and never
 imports LLM SDKs, `httpx`, Typer, Rich or YAML. **Add every new module to a layer in `[tool.importlinter]`**
 (`pyproject.toml`) in the same change; an unlisted module is not checked.
 
