@@ -4,7 +4,14 @@ import pytest
 from hypothesis import assume, given
 from hypothesis import strategies as st
 
-from codalado.security import REDACTED, is_forbidden_path, redact, scan, secret_env_values
+from codalado.security import (
+    REDACTED,
+    is_forbidden_path,
+    redact,
+    scan,
+    secret_env_values,
+    without_secret_env,
+)
 
 # Fake keys are assembled at runtime so secret scanners do not flag this file.
 FAKE_KEYS = {
@@ -64,6 +71,22 @@ def test_secret_env_values_picks_credential_variables_only() -> None:
         "db-password-value",
         "github-token-value",
     ]
+
+
+def test_without_secret_env_drops_credential_variables_only() -> None:
+    environ = {
+        "ANTHROPIC_API_KEY": "anthropic-value-123",
+        "github_token": "github-token-value",
+        "DB_PASSWORD": "db-password-value",
+        "OLLAMA_HOST": "http://ollama.test:11434",
+        "PATH": "/usr/bin",
+    }
+
+    assert without_secret_env(environ) == {
+        "OLLAMA_HOST": "http://ollama.test:11434",
+        "PATH": "/usr/bin",
+    }
+    assert "ANTHROPIC_API_KEY" in environ  # the input is not modified
 
 
 _SECRET_ALPHABET = st.characters(categories=["L", "N"], codec="ascii") | st.sampled_from("-_.")
