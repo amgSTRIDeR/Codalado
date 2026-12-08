@@ -9,8 +9,8 @@ Domain layer: pure functions over workspace-relative paths, as ``git ls-files``
 prints them. See docs/specs/03-skill-engine.md and MVP_PLAN.md §8.
 """
 
-from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 
 from codalado.security import is_forbidden_path
@@ -24,6 +24,17 @@ class LanguagePack:
     line_comment: str
     lint_command: tuple[str, ...]
     test_command: tuple[str, ...]
+    # Tree-sitter grammar, loaded lazily so a grammar can be an optional dependency.
+    grammar: Callable[[], object] | None = None
+    definition_types: frozenset[str] = field(default_factory=frozenset)
+    class_types: frozenset[str] = field(default_factory=frozenset)  # bodies hold methods
+    wrapper_types: frozenset[str] = field(default_factory=frozenset)  # e.g. decorators
+
+
+def _python_grammar() -> object:
+    import tree_sitter_python  # loaded only when a Python file is parsed
+
+    return tree_sitter_python.language()
 
 
 PYTHON = LanguagePack(
@@ -33,6 +44,10 @@ PYTHON = LanguagePack(
     line_comment="#",
     lint_command=("ruff", "check", "."),
     test_command=("pytest",),
+    grammar=_python_grammar,
+    definition_types=frozenset({"function_definition", "class_definition"}),
+    class_types=frozenset({"class_definition"}),
+    wrapper_types=frozenset({"decorated_definition"}),
 )
 
 LANGUAGE_PACKS: tuple[LanguagePack, ...] = (PYTHON,)
