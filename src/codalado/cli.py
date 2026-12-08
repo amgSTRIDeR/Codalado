@@ -4,6 +4,7 @@ import os
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -15,9 +16,10 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
-from codalado import llm, ollama
+from codalado import git, llm, ollama
 from codalado.config import Config, ConfigError, LoadedConfig, load_config
 from codalado.gateway import Choice, ExternalRequest, Gateway, Preview
+from codalado.index import CodeIndexError, build_index, index_status, search_lexical
 from codalado.llm_base import ChatClient, ChatReply, LLMError
 from codalado.prompt_processor import make_optimizer, make_translator
 from codalado.router import (
@@ -400,3 +402,94 @@ def _answer_externally(
             "[yellow]The answer was cut off at the output token limit.[/yellow] Raise "
             "models.external.max_output_tokens in config.yaml for longer answers."
         )
+
+
+index_app = typer.Typer(help="Build and inspect the local code index.", no_args_is_help=True)
+app.add_typer(index_app, name="index")
+
+
+def _workspace_or_exit() -> Path:
+    try:
+        return git.toplevel(Path.cwd())
+    except git.GitError as exc:
+        err_console.print(f"[red]Error:[/red] {escape(str(exc))}")
+        raise typer.Exit(code=1) from exc
+
+
+def _files_or_exit(workspace: Path) -> list[str]:
+    try:
+        return git.list_files(workspace)
+    except git.GitError as exc:
+        err_console.print(f"[red]Error:[/red] {escape(str(exc))}")
+        raise typer.Exit(code=1) from exc
+
+
+@index_app.command("build")
+def index_build() -> None:
+    """Index the repository's files for code search (no model, no network)."""
+    workspace = _workspace_or_exit()
+    files = _files_or_exit(workspace)
+    now = datetime.now(UTC).isoformat(timespec="seconds")
+    try:
+        stats = build_index(workspace, files, now=now)
+    except CodeIndexError as exc:
+        err_console.print(f"[red]Error:[/red] {escape(str(exc))}")
+        raise typer.Exit(code=1) from exc
+    console.print(Text(f"Indexed {stats.files} files, {stats.chunks} chunks."))
+    if stats.skipped:
+        reasons = ", ".join(f"{reason}: {count}" for reason, count in sorted(stats.skipped.items()))
+        console.print(Text(f"Skipped {reasons}."))
+
+
+@index_app.command("status")
+def index_status_command() -> None:
+    """Show the index size and files changed since the last build."""
+    workspace = _workspace_or_exit()
+    files = _files_or_exit(workspace)
+    try:
+        status = index_status(workspace, files)
+    except CodeIndexError as exc:
+        err_console.print(f"[red]Error:[/red] {escape(str(exc))}")
+        raise typer.Exit(code=1) from exc
+    if status is None:
+        err_console.print("No code index yet: run `codalado index build`.", markup=False)
+        raise typer.Exit(code=1)
+    console.print(Text(f"{status.files} files, {status.chunks} chunks, built {status.built_at}."))
+    groups = (("Changed", status.changed), ("New", status.new), ("Missing", status.missing))
+    for label, paths in groups:
+        if paths:
+            console.print(Text(f"{label}: {', '.join(paths)}"))
+    if status.changed or status.new or status.missing:
+        console.print("Run `codalado index build` to update the index.", markup=False)
+
+
+@app.command()
+def search(
+    query: Annotated[str, typer.Argument(help="What to look for, in words or identifiers.")],
+    lexical: Annotated[
+        bool, typer.Option("--lexical", help="Keyword search only (BM25), no model.")
+    ] = False,
+    k: Annotated[int, typer.Option("-k", min=1, max=50, help="Number of results.")] = 5,
+) -> None:
+    """Search the local code index."""
+    if not lexical:
+        err_console.print(
+            "Vector search is not available yet; using lexical search.", markup=False
+        )
+    workspace = _workspace_or_exit()
+    try:
+        hits = search_lexical(workspace, query, k=k)
+    except CodeIndexError as exc:
+        err_console.print(f"[red]Error:[/red] {escape(str(exc))}")
+        raise typer.Exit(code=1) from exc
+    if not hits:
+        console.print("No matches.", markup=False)
+        return
+    for hit in hits:
+        chunk = hit.chunk
+        # Paths, symbols and code come from the project: untrusted, never markup.
+        line = Text(f"{chunk.path}:{chunk.start_line}-{chunk.end_line}", style="bold")
+        line.append(f"  {chunk.symbol or chunk.kind}  ({hit.score:.2f})")
+        console.print(line)
+        first = next((text for text in chunk.text.splitlines() if text.strip()), "")
+        console.print(Text(f"    {first.strip()}"), overflow="ellipsis", no_wrap=True)
