@@ -11,6 +11,7 @@ from typing import Annotated, Any
 
 import typer
 from rich.console import Console
+from rich.live import Live
 from rich.markdown import Markdown
 from rich.markup import escape
 from rich.panel import Panel
@@ -37,6 +38,7 @@ from codalado.router import (
 from codalado.security import secret_env_values
 from codalado.session import ChatSession
 from codalado.skills import SkillRegistry
+from codalado.tool_loop import DEFAULT_MAX_TOOL_ROUNDS, TOOLS_SYSTEM_PROMPT, run_tool_loop
 from codalado.usage import Budget, SessionUsage
 
 MIN_PYTHON = (3, 15)
@@ -332,6 +334,10 @@ def chat(ctx: typer.Context) -> None:
     local = config.models.local
     client = _local_client(local)
     session = ChatSession(client)
+    # Read-only project tools need a workspace; outside a git repository the chat has none.
+    workspace = _optional_workspace()
+    registry = SkillRegistry(code_skills(workspace) if workspace is not None else [])
+    tool_rounds = DEFAULT_MAX_TOOL_ROUNDS if workspace is not None else 0
     decide = make_local_decide(client)
     gateway = _build_gateway(config, client)
     translate = _with_status(
@@ -394,16 +400,100 @@ def chat(ctx: typer.Context) -> None:
                 f"[yellow]Route unclear ({escape(decision.reason)}); answering locally.[/yellow]"
             )
 
-        try:
-            with err_console.status(f"Asking {escape(local.model)}..."):
-                reply = session.send(text)
-        except KeyboardInterrupt:
-            err_console.print("[yellow]Request cancelled.[/yellow]")
-            continue
-        except LLMError as exc:
-            err_console.print(f"[red]Local model error:[/red] {escape(str(exc))}")
-            continue
-        console.print(Markdown(reply.content))
+        _answer_locally(text, client, session, registry, tool_rounds)
+
+
+class _StreamPrinter:
+    """Shows a spinner until text arrives, then the answer as live-updated Markdown."""
+
+    def __init__(self, waiting: str) -> None:
+        self._waiting = waiting
+        self._status = err_console.status(waiting)
+        self._live: Live | None = None
+        self._text = ""
+
+    def __enter__(self) -> "_StreamPrinter":
+        self._status.start()
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self._status.stop()
+        if self._live is not None:
+            self._live.stop()
+
+    def tool(self, event: ToolStart | ToolResult) -> None:
+        # Tool rounds start after any text of the previous round: finish that text first.
+        if self._live is not None:
+            self._live.stop()
+            self._live, self._text = None, ""
+        if isinstance(event, ToolStart):
+            err_console.print(Text(_call_text(event), style="cyan"))
+        else:
+            mark = "✓" if event.ok else "✗"
+            note = ", truncated" if event.truncated else ""
+            err_console.print(Text(f"  {mark} {event.name}: {event.chars} chars{note}"))
+        self._status.start()
+
+    def delta(self, text: str) -> None:
+        self._text += text
+        if self._live is None:
+            self._status.stop()
+            self._live = Live(Markdown(self._text), console=console, refresh_per_second=8)
+            self._live.start()
+        else:
+            self._live.update(Markdown(self._text))
+
+
+def _answer_locally(
+    text: str,
+    client: ollama.OllamaClient,
+    session: ChatSession,
+    registry: SkillRegistry,
+    tool_rounds: int,
+) -> None:
+    """Answer with the local model, streamed; it may call read-only project tools.
+
+    Only the user's message and the final answer join the history: tool output is
+    project content and is not carried into later turns.
+    """
+    system = [{"role": "system", "content": TOOLS_SYSTEM_PROMPT}] if tool_rounds else []
+    messages = [*system, *session.messages, {"role": "user", "content": text}]
+    outcome = None
+    try:
+        with _StreamPrinter(f"Asking {escape(client.model)}...") as printer:
+            loop = run_tool_loop(client, messages, registry, max_tool_rounds=tool_rounds)
+            while outcome is None:
+                try:
+                    event = next(loop)
+                except StopIteration as stop:
+                    outcome = stop.value
+                    break
+                if isinstance(event, ToolStart | ToolResult):
+                    printer.tool(event)
+                elif isinstance(event, Delta):
+                    printer.delta(event.text)
+    except KeyboardInterrupt:
+        err_console.print("[yellow]Request cancelled.[/yellow]")
+        return
+    except LLMError as exc:
+        err_console.print(f"[red]Local model error:[/red] {escape(str(exc))}")
+        return
+    if not outcome.answer.strip():
+        err_console.print("[red]Local model error:[/red] the model returned an empty answer")
+        return
+    session.record(text, outcome.answer)
+    if outcome.reply.truncated:
+        err_console.print(
+            "[yellow]The answer was cut off at the output token limit.[/yellow] Raise "
+            "models.local.max_output_tokens in config.yaml for longer answers."
+        )
+
+
+def _optional_workspace() -> Path | None:
+    try:
+        return git.toplevel(Path.cwd())
+    except git.GitError:
+        return None
 
 
 def _answer_externally(
