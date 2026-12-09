@@ -69,6 +69,7 @@ layers = [
     # Git queries run through the process adapter below.
     "git",
     "ollama | llm | runner",
+    "explain",
     "gateway | index",
     "router | session | usage | prompt_processor | skills | chunking | bm25 | structured",
     "workspace | languages",
@@ -97,6 +98,7 @@ source_modules = [
     "codalado.index",
     "codalado.structured",
     "codalado.events",
+    "codalado.explain",
     "codalado.llm_base",
 ]
 forbidden_modules = [
