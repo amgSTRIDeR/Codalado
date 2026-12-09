@@ -70,6 +70,7 @@ layers = [
     "git",
     "ollama | llm | runner",
     "explain",
+    "tool_loop | code_skills",
     "gateway | index",
     "router | session | usage | prompt_processor | skills | chunking | bm25 | structured",
     "workspace | languages",
@@ -99,6 +100,8 @@ source_modules = [
     "codalado.structured",
     "codalado.events",
     "codalado.explain",
+    "codalado.tool_loop",
+    "codalado.code_skills",
     "codalado.llm_base",
 ]
 forbidden_modules = [

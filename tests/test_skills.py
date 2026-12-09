@@ -3,7 +3,7 @@
 import pytest
 from pydantic import BaseModel, ConfigDict
 
-from codalado.skills import Skill, SkillError, SkillRegistry, SkillResult
+from codalado.skills import Skill, SkillDeclinedError, SkillError, SkillRegistry, SkillResult
 
 
 class PathArgs(BaseModel):
@@ -135,8 +135,9 @@ def test_mutating_skill_does_not_run_unless_approved_with_true(answer) -> None:
     body = Recorder()
     registry = SkillRegistry([make_skill("apply_patch", read_only=False, run=body)])
 
-    with pytest.raises(SkillError, match="declined"):
+    with pytest.raises(SkillDeclinedError, match="declined") as caught:
         registry.invoke("apply_patch", {"path": "src/a.py"}, approve=lambda s, a: answer)
+    assert isinstance(caught.value, SkillError)
     assert body.calls == []
 
 
