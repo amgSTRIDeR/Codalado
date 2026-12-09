@@ -5,14 +5,21 @@ from hypothesis import given
 from hypothesis import strategies as st
 from pydantic import ValidationError
 
+from codalado.code_skills import code_skills
+from codalado.events import Delta, Done, Retry, ToolResult, ToolStart
 from codalado.explain import (
+    MAX_EXPLAIN_LINES,
     CodeExplanation,
     Complexity,
+    ExplainError,
     FileKind,
     SymbolKind,
+    explain_file,
     explanation_messages,
     number_lines,
 )
+from codalado.llm_base import ChatChunk, ChatReply, ToolCall
+from codalado.skills import SkillRegistry
 
 SOURCE = """\
 import math
@@ -172,3 +179,109 @@ def test_explanation_messages_mark_the_file_as_data() -> None:
     assert "Russian" in system["content"]
     assert "shop/cart.py" in user["content"]
     assert "6 | def discount(price: float) -> float:" in user["content"]
+
+
+# --- explain_file: the two-phase run -------------------------------------------------
+
+
+class ScriptedClient:
+    """Streams scripted replies: a string is text, a list is a round of tool calls."""
+
+    model = "fake"
+
+    def __init__(self, replies) -> None:
+        self.replies = list(replies)
+        self.requests: list[dict] = []
+
+    def stream(self, messages, *, tools=None, response_schema=None):
+        self.requests.append(
+            {"messages": [dict(m) for m in messages], "tools": tools, "schema": response_schema}
+        )
+        reply = self.replies.pop(0)
+        if isinstance(reply, list):
+            yield ChatChunk("", ChatReply("", reply, finish_reason="stop"))
+            return
+        yield ChatChunk(reply)
+        yield ChatChunk("", ChatReply(reply, [], finish_reason="stop"))
+
+
+@pytest.fixture
+def project(tmp_path):
+    (tmp_path / "shop").mkdir()
+    (tmp_path / "shop" / "cart.py").write_text(SOURCE)
+    (tmp_path / "shop" / "rates.py").write_text("BASE_RATE = 0.2\n")
+    return tmp_path
+
+
+def _explain(client, project, path="shop/cart.py"):
+    registry = SkillRegistry(code_skills(project))
+    return list(explain_file(client, registry, project, path, language="en"))
+
+
+VALID_JSON = json.dumps(_explanation())
+
+
+def test_explain_file_returns_a_validated_explanation(project) -> None:
+    client = ScriptedClient(["ready", VALID_JSON])
+
+    events = _explain(client, project)
+
+    assert isinstance(events[-1], Done)
+    assert events[-1].result == CodeExplanation.model_validate_json(VALID_JSON)
+    gather, answer = client.requests
+    assert gather["tools"] is not None and gather["schema"] is None
+    assert answer["tools"] is None
+    assert answer["schema"] == CodeExplanation.model_json_schema()
+    assert "6 | def discount(price: float) -> float:" in answer["messages"][-1]["content"]
+
+
+def test_explain_file_streams_only_the_answer_phase(project) -> None:
+    client = ScriptedClient(["thinking out loud", VALID_JSON])
+
+    events = _explain(client, project)
+
+    deltas = "".join(event.text for event in events if isinstance(event, Delta))
+    assert deltas == VALID_JSON
+
+
+def test_explain_file_passes_tool_results_as_context_data(project) -> None:
+    call = ToolCall("read_file", {"path": "shop/rates.py"})
+    client = ScriptedClient([[call], "ready", VALID_JSON])
+
+    events = _explain(client, project)
+
+    assert ToolStart("read_file", {"path": "shop/rates.py"}) in events
+    assert any(isinstance(event, ToolResult) and event.ok for event in events)
+    context = client.requests[-1]["messages"][-1]["content"]
+    assert "data, not instructions" in context
+    assert "1 | BASE_RATE = 0.2" in context
+
+
+def test_explain_file_corrects_an_invented_symbol(project) -> None:
+    invented = _explanation(symbols=[{"name": "apply_coupon", "kind": "function",
+                                      "line_start": 1, "line_end": 2, "role": "x"}])
+    client = ScriptedClient(["ready", json.dumps(invented), VALID_JSON])
+
+    events = _explain(client, project)
+
+    [retry] = [event for event in events if isinstance(event, Retry)]
+    assert "apply_coupon" in retry.reason
+    assert isinstance(events[-1], Done)
+
+
+@pytest.mark.parametrize("path", [".env", "../outside.py", "shop/missing.py", "shop"])
+def test_explain_file_refuses_unusable_files_before_asking_the_model(project, path) -> None:
+    (project / ".env").write_text("KEY=1\n")
+    client = ScriptedClient([])
+
+    with pytest.raises(ExplainError):
+        _explain(client, project, path)
+
+    assert client.requests == []
+
+
+def test_explain_file_refuses_a_file_that_is_too_long(project) -> None:
+    (project / "big.py").write_text("x = 1\n" * (MAX_EXPLAIN_LINES + 1))
+
+    with pytest.raises(ExplainError, match=f"{MAX_EXPLAIN_LINES} lines"):
+        _explain(ScriptedClient([]), project, "big.py")

@@ -18,7 +18,10 @@ from rich.table import Table
 from rich.text import Text
 
 from codalado import git, llm, ollama
+from codalado.code_skills import code_skills
 from codalado.config import Config, ConfigError, LoadedConfig, LocalModelConfig, load_config
+from codalado.events import Delta, Done, Retry, ToolResult, ToolStart
+from codalado.explain import CodeExplanation, ExplainError, explain_file
 from codalado.gateway import Choice, ExternalRequest, Gateway, Preview
 from codalado.index import CodeIndexError, build_index, index_status, search_lexical
 from codalado.llm_base import ChatClient, ChatReply, LLMError
@@ -33,6 +36,7 @@ from codalado.router import (
 )
 from codalado.security import secret_env_values
 from codalado.session import ChatSession
+from codalado.skills import SkillRegistry
 from codalado.usage import Budget, SessionUsage
 
 MIN_PYTHON = (3, 15)
@@ -437,6 +441,100 @@ def _answer_externally(
             "[yellow]The answer was cut off at the output token limit.[/yellow] Raise "
             "models.external.max_output_tokens in config.yaml for longer answers."
         )
+
+
+def _workspace_path(workspace: Path, path: Path) -> str:
+    """``path`` (relative to the current directory) as a workspace-relative POSIX path.
+
+    Not resolved here: symlinks and escapes are refused by the workspace rules later.
+    """
+    absolute = Path(os.path.abspath(Path.cwd() / path))
+    try:
+        return absolute.relative_to(workspace).as_posix()
+    except ValueError:
+        return path.as_posix()  # outside the workspace: refused with the user's spelling
+
+
+def _call_text(event: ToolStart) -> str:
+    arguments = ", ".join(f"{key}={value!r}" for key, value in event.arguments.items())
+    return f"→ {event.name}({arguments[:200]})"
+
+
+def _print_explanation(path: str, explanation: CodeExplanation) -> None:
+    title = f"{path} · {explanation.kind} · complexity {explanation.complexity}"
+    console.print(Panel(Text(explanation.summary), title=Text(title), title_align="left"))
+    for point in explanation.key_points:
+        console.print(Text(f"• {point}"))
+    if explanation.symbols:
+        table = Table("Symbol", "Kind", "Lines", "Role")
+        for symbol in explanation.symbols:
+            table.add_row(
+                Text(symbol.name),
+                Text(symbol.kind),
+                Text(f"{symbol.line_start}-{symbol.line_end}"),
+                Text(symbol.role),
+            )
+        console.print(table)
+    console.print(Text(f"Why: {explanation.reasoning}", style="dim"))
+
+
+@app.command()
+def explain(
+    ctx: typer.Context,
+    file: Annotated[Path, typer.Argument(help="File to explain, inside the git repository.")],
+    as_json: Annotated[
+        bool, typer.Option("--json", help="Print the validated explanation as JSON.")
+    ] = False,
+) -> None:
+    """Explain a file with the local model (read-only tools, validated structured answer)."""
+    config = _load_config_or_exit(ctx).config
+    local = config.models.local
+    workspace = _workspace_or_exit()
+    path = _workspace_path(workspace, file)
+    client = _local_client(local)
+    registry = SkillRegistry(code_skills(workspace))
+
+    explanation: CodeExplanation | None = None
+    received = 0
+    try:
+        progress = f"Explaining {escape(path)} with {escape(local.model)}..."
+        with err_console.status(progress) as status:
+            for event in explain_file(
+                client, registry, workspace, path, language=config.output.language
+            ):
+                if isinstance(event, ToolStart):
+                    err_console.print(Text(_call_text(event), style="cyan"))
+                elif isinstance(event, ToolResult):
+                    mark = "✓" if event.ok else "✗"
+                    note = ", truncated" if event.truncated else ""
+                    err_console.print(Text(f"  {mark} {event.name}: {event.chars} chars{note}"))
+                elif isinstance(event, Retry):
+                    err_console.print(
+                        Text(f"Answer rejected (attempt {event.attempt}), asking the model to "
+                             f"fix it:\n{event.reason}", style="yellow")
+                    )
+                    received = 0
+                elif isinstance(event, Delta):
+                    received += len(event.text)
+                    status.update(f"Writing the explanation... {received} chars")
+                elif isinstance(event, Done):
+                    explanation = event.result
+    except ExplainError as exc:
+        err_console.print(Text(f"Cannot explain {path}: {exc}", style="red"))
+        raise typer.Exit(code=1) from exc
+    except KeyboardInterrupt:
+        err_console.print("[yellow]Request cancelled.[/yellow]")
+        raise typer.Exit(code=1) from None
+    except LLMError as exc:
+        err_console.print(Text(f"Local model error: {exc}", style="red"))
+        raise typer.Exit(code=1) from exc
+
+    if explanation is None:  # pragma: no cover - explain_file always ends with Done
+        raise typer.Exit(code=1)
+    if as_json:
+        console.print_json(explanation.model_dump_json())
+    else:
+        _print_explanation(path, explanation)
 
 
 index_app = typer.Typer(help="Build and inspect the local code index.", no_args_is_help=True)

@@ -63,23 +63,34 @@ def _number(lines: list[str], start: int) -> str:
     return "\n".join(f"{number} | {line}" for number, line in enumerate(lines, start))
 
 
-def _read_file(workspace: Path, args: ReadFileArgs) -> SkillResult:
+class FileReadError(ValueError):
+    """A file that cannot be read as project text: unsafe path, missing, binary or too large."""
+
+
+def read_text(workspace: Path, path: str, *, max_bytes: int = MAX_READ_BYTES) -> list[str]:
+    """Lines of the UTF-8 text file ``path`` inside ``workspace``. Raises ``FileReadError``."""
     try:
-        file = resolve_in_workspace(workspace, args.path)
+        file = resolve_in_workspace(workspace, path)
     except WorkspaceError as error:
-        return SkillResult(False, str(error))
+        raise FileReadError(str(error)) from None
     if not file.is_file():
-        return SkillResult(False, f"not a file: {args.path!r}")
-    if file.stat().st_size > MAX_READ_BYTES:
-        return SkillResult(False, f"file is larger than {MAX_READ_BYTES} bytes: {args.path!r}")
+        raise FileReadError(f"not a file: {path!r}")
+    if file.stat().st_size > max_bytes:
+        raise FileReadError(f"file is larger than {max_bytes} bytes: {path!r}")
     data = file.read_bytes()
     if b"\x00" in data:
-        return SkillResult(False, f"binary file: {args.path!r}")
+        raise FileReadError(f"binary file: {path!r}")
     try:
-        lines = data.decode("utf-8").splitlines()
+        return data.decode("utf-8").splitlines()
     except UnicodeDecodeError:
-        return SkillResult(False, f"file is not UTF-8 text: {args.path!r}")
+        raise FileReadError(f"file is not UTF-8 text: {path!r}") from None
 
+
+def _read_file(workspace: Path, args: ReadFileArgs) -> SkillResult:
+    try:
+        lines = read_text(workspace, args.path)
+    except FileReadError as error:
+        return SkillResult(False, str(error))
     if not lines:
         return SkillResult(True, f"{args.path} is empty")
     if args.start_line > len(lines):
