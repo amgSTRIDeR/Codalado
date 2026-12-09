@@ -123,7 +123,7 @@ def test_chat_skips_empty_lines_and_rejects_unknown_commands(ollama_api) -> None
 
 
 def test_chat_survives_model_error_without_storing_the_message(ollama_api) -> None:
-    fake = FakeOllama(ollama_api, replies=[httpx.ConnectError("refused"), "ok"])
+    fake = FakeOllama(ollama_api, replies=[httpx.ReadTimeout("timed out"), "ok"])
 
     result = runner.invoke(app, ["chat"], input="lost\nsecond\n/exit\n")
 
@@ -134,7 +134,7 @@ def test_chat_survives_model_error_without_storing_the_message(ollama_api) -> No
 
 def test_chat_survives_a_routing_error(ollama_api) -> None:
     fake = FakeOllama(
-        ollama_api, decisions=[httpx.ConnectError("refused"), LOCAL, LOCAL], replies=["ok"]
+        ollama_api, decisions=[httpx.ReadTimeout("timed out"), LOCAL, LOCAL], replies=["ok"]
     )
 
     result = runner.invoke(app, ["chat"], input="lost\nsecond\n/exit\n")
@@ -304,7 +304,7 @@ def test_secret_in_the_prompt_never_leaves_the_machine(
     secret = "corp-gateway-" + "7f3a9c2e1b"
     monkeypatch.setenv("CORP_LLM_API_KEY", secret)
     # The optimizer fails and keeps the prompt as is, so the secret reaches the gateway.
-    FakeOllama(ollama_api, decisions=[EXTERNAL], replies=[httpx.ConnectError("down"), "Ответ"])
+    FakeOllama(ollama_api, decisions=[EXTERNAL], replies=[httpx.ReadTimeout("down"), "Ответ"])
 
     result = runner.invoke(app, ["chat"], input=f"Why is {secret} rejected?\ny\n/exit\n")
 

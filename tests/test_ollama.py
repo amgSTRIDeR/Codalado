@@ -1,9 +1,12 @@
 import json
+import logging
+import re
 
 import httpx
 import pytest
 
-from codalado import ollama
+from codalado import llm_base, ollama
+from codalado.llm_base import ChatReply, ToolCall, Usage
 
 
 @pytest.mark.parametrize(
@@ -118,12 +121,183 @@ def test_chat_sends_response_schema_as_format(ollama_api) -> None:
     assert json.loads(route.calls.last.request.content)["format"] == schema
 
 
-def test_chat_passes_timeout_to_client(mocker) -> None:
+def test_chat_passes_connect_and_read_timeouts_to_client(mocker) -> None:
     client_cls = mocker.patch("codalado.ollama.ollama.Client")
     client = client_cls.return_value.__enter__.return_value
     client.chat.return_value.message.content = "ok"
     client.chat.return_value.message.tool_calls = None
+    client.chat.return_value.prompt_eval_count = None
+    client.chat.return_value.eval_count = None
+    client.chat.return_value.done_reason = "stop"
 
     ollama.chat(MODEL, MESSAGES, timeout=7.5)
 
-    assert client_cls.call_args.kwargs["timeout"] == 7.5
+    timeout = client_cls.call_args.kwargs["timeout"]
+    assert timeout == httpx.Timeout(7.5, connect=ollama.CONNECT_TIMEOUT_S)
+
+
+def test_chat_limits_output_tokens_by_default(ollama_api) -> None:
+    route = ollama_api.post("/api/chat").respond(json=_chat_response({"content": "ok"}))
+
+    ollama.chat(MODEL, MESSAGES)
+
+    sent = json.loads(route.calls.last.request.content)
+    assert sent["options"]["num_predict"] == ollama.DEFAULT_MAX_OUTPUT_TOKENS
+
+
+def test_client_sends_its_output_token_limit(ollama_api) -> None:
+    route = ollama_api.post("/api/chat").respond(json=_chat_response({"content": "ok"}))
+
+    ollama.OllamaClient(MODEL, max_output_tokens=256).chat(MESSAGES)
+
+    assert json.loads(route.calls.last.request.content)["options"]["num_predict"] == 256
+
+
+def test_chat_reports_usage_and_finish_reason(ollama_api) -> None:
+    ollama_api.post("/api/chat").respond(
+        json={
+            **_chat_response({"content": "partial"}),
+            "done_reason": "length",
+            "prompt_eval_count": 42,
+            "eval_count": 7,
+        }
+    )
+
+    reply = ollama.chat(MODEL, MESSAGES)
+
+    assert reply.usage == Usage(input_tokens=42, output_tokens=7, cost_usd=0.0)
+    assert reply.finish_reason == "length"
+    assert reply.truncated is True
+
+
+@pytest.mark.parametrize("status", [429, 500, 502, 503, 504])
+def test_chat_retries_transient_status_with_backoff(ollama_api, retry_sleeps, status) -> None:
+    route = ollama_api.post("/api/chat")
+    route.side_effect = [
+        httpx.Response(status, json={"error": "busy"}),
+        httpx.Response(200, json=_chat_response({"content": "ok"})),
+    ]
+
+    assert ollama.chat(MODEL, MESSAGES).content == "ok"
+    assert route.call_count == 2
+    assert retry_sleeps == [llm_base.BACKOFF_BASE_S]
+
+
+def test_chat_retries_connection_failure(ollama_api, retry_sleeps) -> None:
+    route = ollama_api.post("/api/chat")
+    route.side_effect = [
+        httpx.ConnectError("refused"),
+        httpx.Response(200, json=_chat_response({"content": "ok"})),
+    ]
+
+    assert ollama.chat(MODEL, MESSAGES).content == "ok"
+    assert route.call_count == 2
+
+
+def test_chat_gives_up_after_bounded_retries(ollama_api, retry_sleeps) -> None:
+    route = ollama_api.post("/api/chat").respond(status_code=503, json={"error": "busy"})
+
+    with pytest.raises(ollama.OllamaError, match="busy"):
+        ollama.chat(MODEL, MESSAGES)
+
+    assert route.call_count == llm_base.MAX_RETRIES + 1
+    assert retry_sleeps == [llm_base.BACKOFF_BASE_S * 2**n for n in range(llm_base.MAX_RETRIES)]
+
+
+@pytest.mark.parametrize("status", [400, 401, 403, 404])
+def test_chat_fails_fast_on_client_errors(ollama_api, retry_sleeps, status) -> None:
+    route = ollama_api.post("/api/chat").respond(status_code=status, json={"error": "no"})
+
+    with pytest.raises(ollama.OllamaError):
+        ollama.chat(MODEL, MESSAGES)
+
+    assert route.call_count == 1
+    assert retry_sleeps == []
+
+
+def test_chat_does_not_retry_read_timeout(ollama_api, retry_sleeps) -> None:
+    route = ollama_api.post("/api/chat").mock(side_effect=httpx.ReadTimeout("timed out"))
+
+    with pytest.raises(ollama.OllamaError, match="ReadTimeout"):
+        ollama.chat(MODEL, MESSAGES)
+
+    assert route.call_count == 1
+
+
+def test_chat_logs_model_latency_and_tokens_without_content(ollama_api, caplog) -> None:
+    ollama_api.post("/api/chat").respond(
+        json={**_chat_response({"content": "secret answer"}), "prompt_eval_count": 42,
+              "eval_count": 7, "done_reason": "stop"}
+    )
+    messages = [{"role": "user", "content": "private question"}]
+
+    with caplog.at_level(logging.INFO, logger="codalado.ollama"):
+        ollama.chat(MODEL, messages)
+
+    [record] = [r for r in caplog.records if r.name == "codalado.ollama"]
+    text = record.getMessage()
+    assert f"model={MODEL}" in text
+    assert re.search(r"latency_ms=\d+", text)
+    assert "input_tokens=42" in text
+    assert "output_tokens=7" in text
+    assert "finish_reason=stop" in text
+    assert "private question" not in text
+    assert "secret answer" not in text
+
+
+def _ndjson(*parts: dict) -> bytes:
+    return b"".join(json.dumps(part).encode() + b"\n" for part in parts)
+
+
+def _delta(content: str, **extra) -> dict:
+    return {"model": MODEL, "message": {"role": "assistant", "content": content, **extra},
+            "done": False}
+
+
+def _final(**extra) -> dict:
+    return {"model": MODEL, "message": {"role": "assistant", "content": ""}, "done": True,
+            "done_reason": "stop", "prompt_eval_count": 10, "eval_count": 3, **extra}
+
+
+def test_stream_yields_deltas_then_aggregated_reply(ollama_api) -> None:
+    call = {"function": {"name": "get_weather", "arguments": {"city": "Paris"}}}
+    route = ollama_api.post("/api/chat").respond(
+        content=_ndjson(_delta("Hel"), _delta("lo"), _delta("", tool_calls=[call]), _final())
+    )
+
+    chunks = list(ollama.OllamaClient(MODEL).stream(MESSAGES, tools=[WEATHER_TOOL]))
+
+    assert [chunk.delta for chunk in chunks if chunk.delta] == ["Hel", "lo"]
+    assert all(chunk.reply is None for chunk in chunks[:-1])
+    assert chunks[-1].reply == ChatReply(
+        content="Hello",
+        tool_calls=[ToolCall(name="get_weather", arguments={"city": "Paris"})],
+        usage=Usage(10, 3, 0.0),
+        finish_reason="stop",
+    )
+    assert json.loads(route.calls.last.request.content)["stream"] is True
+
+
+def test_stream_retries_before_the_first_chunk(ollama_api, retry_sleeps) -> None:
+    route = ollama_api.post("/api/chat")
+    route.side_effect = [
+        httpx.Response(503, json={"error": "busy"}),
+        httpx.Response(200, content=_ndjson(_delta("ok"), _final())),
+    ]
+
+    chunks = list(ollama.stream(MODEL, MESSAGES))
+
+    assert chunks[-1].reply.content == "ok"
+    assert route.call_count == 2
+
+
+def test_stream_error_after_first_chunk_is_not_retried(ollama_api, retry_sleeps) -> None:
+    route = ollama_api.post("/api/chat").respond(
+        content=_ndjson(_delta("par"), {"error": "model crashed"})
+    )
+
+    with pytest.raises(ollama.OllamaError, match="model crashed"):
+        list(ollama.stream(MODEL, MESSAGES))
+
+    assert route.call_count == 1
+    assert retry_sleeps == []

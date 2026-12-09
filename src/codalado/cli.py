@@ -1,5 +1,6 @@
 """Command-line interface: ``codalado <command>``."""
 
+import logging
 import os
 import sys
 from collections.abc import Callable, Mapping, Sequence
@@ -17,7 +18,7 @@ from rich.table import Table
 from rich.text import Text
 
 from codalado import git, llm, ollama
-from codalado.config import Config, ConfigError, LoadedConfig, load_config
+from codalado.config import Config, ConfigError, LoadedConfig, LocalModelConfig, load_config
 from codalado.gateway import Choice, ExternalRequest, Gateway, Preview
 from codalado.index import CodeIndexError, build_index, index_status, search_lexical
 from codalado.llm_base import ChatClient, ChatReply, LLMError
@@ -46,6 +47,24 @@ class CliState:
     config_path: Path | None
 
 
+_log_handler: logging.Handler | None = None
+
+
+def _configure_logging(verbose: bool) -> None:
+    """Show the LLM request log (model, latency, tokens; never content) on stderr."""
+    global _log_handler
+    codalado_logger = logging.getLogger("codalado")
+    if _log_handler is not None:
+        codalado_logger.removeHandler(_log_handler)
+        _log_handler = None
+    if verbose:
+        # Created per invocation: stderr may have been replaced (e.g. by a test runner).
+        _log_handler = logging.StreamHandler(sys.stderr)
+        _log_handler.setFormatter(logging.Formatter("%(levelname)s %(name)s: %(message)s"))
+        codalado_logger.addHandler(_log_handler)
+        codalado_logger.setLevel(logging.INFO)
+
+
 @app.callback()
 def main(
     ctx: typer.Context,
@@ -57,9 +76,25 @@ def main(
             dir_okay=False,
         ),
     ] = None,
+    verbose: Annotated[
+        bool,
+        typer.Option(
+            "--verbose", "-v", help="Log each model request: model, latency and tokens."
+        ),
+    ] = False,
 ) -> None:
     """Codalado: a local-first AI coding assistant."""
+    _configure_logging(verbose)
     ctx.obj = CliState(config_path=config)
+
+
+def _local_client(local: LocalModelConfig) -> ollama.OllamaClient:
+    return ollama.OllamaClient(
+        local.model,
+        timeout=local.timeout_s,
+        think=local.think,
+        max_output_tokens=local.max_output_tokens,
+    )
 
 
 def _load_config_or_exit(ctx: typer.Context) -> LoadedConfig:
@@ -147,7 +182,7 @@ def ask(
     if not question.strip():
         raise typer.BadParameter("question must not be empty", param_hint="QUESTION")
     local = _load_config_or_exit(ctx).config.models.local
-    client = ollama.OllamaClient(local.model, timeout=local.timeout_s, think=local.think)
+    client = _local_client(local)
 
     try:
         with err_console.status(f"Asking {escape(local.model)}..."):
@@ -291,7 +326,7 @@ def chat(ctx: typer.Context) -> None:
     """
     config = _load_config_or_exit(ctx).config
     local = config.models.local
-    client = ollama.OllamaClient(local.model, timeout=local.timeout_s, think=local.think)
+    client = _local_client(local)
     session = ChatSession(client)
     decide = make_local_decide(client)
     gateway = _build_gateway(config, client)

@@ -1,14 +1,21 @@
+import logging
+import re
 import traceback
 from types import MappingProxyType
 
+import httpx
 import openai
 import pytest
 from litellm import exceptions as litellm_errors
 
-from codalado import llm, ollama
+from codalado import llm, llm_base, ollama
 from codalado.llm_base import ChatReply, LLMError, Usage
 
 MESSAGES = [{"role": "user", "content": "hi"}]
+
+
+def openai_response(status: int) -> httpx.Response:
+    return httpx.Response(status, request=httpx.Request("POST", "https://provider.test"))
 
 
 @pytest.mark.parametrize(
@@ -110,7 +117,12 @@ def test_external_client_returns_reply_with_usage(fake_llm, priced_model) -> Non
     assert reply.usage.cost_usd == pytest.approx(12 * 1e-6 + 3 * 5e-6)
     # max_tokens is what makes the pre-request cost estimate an upper bound.
     fake_llm.assert_called_once_with(
-        model="openai/test-model", messages=MESSAGES, timeout=5.0, max_tokens=256
+        model="openai/test-model",
+        messages=MESSAGES,
+        timeout=5.0,
+        max_tokens=256,
+        max_retries=0,
+        num_retries=0,
     )
     priced_model.assert_called_with("openai/test-model")
 
@@ -156,7 +168,9 @@ def test_external_client_usage_is_none_when_the_provider_reports_none(fake_llm) 
     fake_llm.usage = None
     client = llm.ExternalClient("openai/test-model", max_tokens=16)
 
-    assert client.chat(MESSAGES) == ChatReply(content="fake reply", tool_calls=[], usage=None)
+    assert client.chat(MESSAGES) == ChatReply(
+        content="fake reply", tool_calls=[], usage=None, finish_reason="stop"
+    )
 
 
 def test_external_client_wraps_and_redacts_provider_errors(fake_llm, monkeypatch) -> None:
@@ -259,9 +273,128 @@ def test_ollama_client_delegates_to_chat(mocker) -> None:
 
     assert client.chat(MESSAGES, tools=tools) is reply
     chat.assert_called_once_with(
-        "qwen3:8b", MESSAGES, tools=tools, timeout=5.0, think=None, response_schema=None
+        "qwen3:8b",
+        MESSAGES,
+        tools=tools,
+        timeout=5.0,
+        think=None,
+        response_schema=None,
+        max_output_tokens=ollama.DEFAULT_MAX_OUTPUT_TOKENS,
     )
 
 
 def test_ollama_error_is_an_llm_error() -> None:
     assert issubclass(ollama.OllamaError, LLMError)
+
+
+def _rate_limited() -> Exception:
+    return litellm_errors.RateLimitError("slow down", llm_provider="p", model="m")
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        _rate_limited(),
+        litellm_errors.InternalServerError("boom", llm_provider="p", model="m"),
+        litellm_errors.ServiceUnavailableError("down", llm_provider="p", model="m"),
+        litellm_errors.BadGatewayError("bad gateway", llm_provider="p", model="m"),
+        litellm_errors.APIConnectionError("refused", llm_provider="p", model="m"),
+    ],
+    ids=lambda error: error.__class__.__name__,
+)
+def test_external_client_retries_transient_errors(fake_llm, retry_sleeps, error) -> None:
+    respond = fake_llm.side_effect
+    calls = []
+
+    def flaky(**kwargs):
+        calls.append(kwargs)
+        if len(calls) == 1:
+            raise error
+        return respond(**kwargs)
+
+    fake_llm.side_effect = flaky
+
+    reply = llm.ExternalClient("openai/test-model", max_tokens=16).chat(MESSAGES)
+
+    assert reply.content == "fake reply"
+    assert len(calls) == 2
+    assert retry_sleeps == [llm_base.BACKOFF_BASE_S]
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        litellm_errors.AuthenticationError("bad key", llm_provider="p", model="m"),
+        litellm_errors.PermissionDeniedError(
+            "denied", llm_provider="p", model="m", response=openai_response(403)
+        ),
+        litellm_errors.BadRequestError("bad request", llm_provider="p", model="m"),
+        litellm_errors.Timeout("timed out", model="m", llm_provider="p"),
+    ],
+    ids=lambda error: error.__class__.__name__,
+)
+def test_external_client_fails_fast_on_permanent_errors(fake_llm, retry_sleeps, error) -> None:
+    fake_llm.side_effect = error
+
+    with pytest.raises(llm.ExternalLLMError, match=error.__class__.__name__):
+        llm.ExternalClient("openai/test-model", max_tokens=16).chat(MESSAGES)
+
+    assert fake_llm.call_count == 1
+    assert retry_sleeps == []
+
+
+def test_external_client_gives_up_after_bounded_retries(fake_llm, retry_sleeps) -> None:
+    fake_llm.side_effect = _rate_limited()
+
+    with pytest.raises(llm.ExternalLLMError, match="RateLimitError"):
+        llm.ExternalClient("openai/test-model", max_tokens=16).chat(MESSAGES)
+
+    assert fake_llm.call_count == llm_base.MAX_RETRIES + 1
+    assert retry_sleeps == [llm_base.BACKOFF_BASE_S * 2**n for n in range(llm_base.MAX_RETRIES)]
+
+
+def test_external_client_disables_litellm_built_in_retries(fake_llm) -> None:
+    llm.ExternalClient("openai/test-model", max_tokens=16).chat(MESSAGES)
+
+    # Otherwise the provider SDK would retry on its own and multiply the attempts.
+    assert fake_llm.call_args.kwargs["max_retries"] == 0
+    assert fake_llm.call_args.kwargs["num_retries"] == 0
+
+
+def test_external_client_logs_request_without_content_or_key(
+    fake_llm, monkeypatch, caplog
+) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api03-" + "Zz9" * 20)
+    fake_llm.reply = "secret answer"
+    fake_llm.usage = (40, 9)
+
+    with caplog.at_level(logging.INFO, logger="codalado.llm"):
+        llm.ExternalClient("openai/test-model", max_tokens=16).chat(
+            [{"role": "user", "content": "private question"}]
+        )
+
+    [record] = [r for r in caplog.records if r.name == "codalado.llm"]
+    text = record.getMessage()
+    assert "model=openai/test-model" in text
+    assert re.search(r"latency_ms=\d+", text)
+    assert "input_tokens=40" in text and "output_tokens=9" in text
+    assert "private question" not in text and "secret answer" not in text
+    assert "sk-ant" not in text
+
+
+def test_external_client_reports_provider_refusal(fake_llm) -> None:
+    respond = fake_llm.side_effect
+
+    def refuse(**kwargs):
+        response = respond(**kwargs)
+        response.choices[0].message.content = None
+        response.choices[0].message.refusal = "I can't help with that."
+        return response
+
+    fake_llm.side_effect = refuse
+
+    reply = llm.ExternalClient("openai/test-model", max_tokens=16).chat(MESSAGES)
+
+    # Not an "empty answer" error: the caller decides how to report a refusal.
+    assert reply.refusal == "I can't help with that."
+    assert reply.content == ""

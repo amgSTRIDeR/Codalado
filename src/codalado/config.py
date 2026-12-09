@@ -26,6 +26,7 @@ from pydantic import (
 
 from codalado.llm import DEFAULT_TIMEOUT_S as DEFAULT_EXTERNAL_TIMEOUT_S
 from codalado.ollama import DEFAULT_CHAT_TIMEOUT_S
+from codalado.ollama import DEFAULT_MAX_OUTPUT_TOKENS as DEFAULT_LOCAL_MAX_OUTPUT_TOKENS
 from codalado.router import DEFAULT_TIER, ExternalTier
 
 DEFAULT_CONFIG_PATH = Path("config.yaml")
@@ -50,6 +51,8 @@ class LocalModelConfig(_Strict):
     # timeout. Applies to thinking models such as qwen3.
     think: bool = False
     timeout_s: PositiveFloat = DEFAULT_CHAT_TIMEOUT_S
+    # Sent as Ollama's num_predict; without it a looping model generates until the timeout.
+    max_output_tokens: PositiveInt = DEFAULT_LOCAL_MAX_OUTPUT_TOKENS
 
 
 class ExternalModelsConfig(_Strict):

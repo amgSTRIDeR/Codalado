@@ -4,14 +4,70 @@ Kept in a separate module so ``codalado.ollama`` and ``codalado.llm`` can
 both depend on it without importing each other.
 """
 
+import logging
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
+
+# Retry policy shared by the adapters: transient errors only, bounded, exponential backoff.
+MAX_RETRIES = 2
+BACKOFF_BASE_S = 0.5
+BACKOFF_CAP_S = 4.0
 
 
 class LLMError(Exception):
     """A model request failed: unreachable service, timeout or error response."""
+
+
+def call_with_retries[T](
+    attempt_once: Callable[[], T],
+    *,
+    is_transient: Callable[[Exception], bool],
+    sleep: Callable[[float], None],
+    logger: logging.Logger,
+    model: str,
+) -> tuple[T, int]:
+    """Run ``attempt_once``; retry transient errors with backoff. Returns the result and attempts.
+
+    A non-transient error, or a transient one after ``MAX_RETRIES`` retries, propagates
+    unchanged: the adapter maps it to its own ``LLMError``.
+    """
+    attempt = 1
+    while True:
+        try:
+            return attempt_once(), attempt
+        except Exception as exc:
+            if attempt > MAX_RETRIES or not is_transient(exc):
+                raise
+            delay = min(BACKOFF_BASE_S * 2 ** (attempt - 1), BACKOFF_CAP_S)
+            # The error class only: provider messages may echo request data.
+            logger.warning(
+                "llm_retry model=%s error=%s attempt=%d delay_s=%.1f",
+                model,
+                exc.__class__.__name__,
+                attempt,
+                delay,
+            )
+            sleep(delay)
+            attempt += 1
+
+
+def log_request(
+    logger: logging.Logger, model: str, latency_s: float, reply: "ChatReply", attempts: int
+) -> None:
+    """One INFO line per request: model, latency and tokens, never content or keys."""
+    usage = reply.usage
+    logger.info(
+        "llm_request model=%s latency_ms=%d input_tokens=%s output_tokens=%s "
+        "finish_reason=%s attempts=%d",
+        model,
+        latency_s * 1000,
+        usage.input_tokens if usage else None,
+        usage.output_tokens if usage else None,
+        reply.finish_reason,
+        attempts,
+    )
 
 
 @dataclass(frozen=True)
@@ -49,8 +105,18 @@ class Usage:
 class ChatReply:
     content: str
     tool_calls: list[ToolCall]
-    usage: Usage | None = None  # only the external adapter fills it
+    usage: Usage | None = None  # None when the provider reports no token counts
     truncated: bool = False  # the answer was cut at the output token limit
+    finish_reason: str | None = None  # as reported by the provider: "stop", "length", ...
+    refusal: str | None = None  # a refusal reported by the provider instead of an answer
+
+
+@dataclass(frozen=True)
+class ChatChunk:
+    """One piece of a streamed reply; only the last one carries the aggregated ``reply``."""
+
+    delta: str
+    reply: ChatReply | None = None
 
 
 @dataclass(frozen=True)
