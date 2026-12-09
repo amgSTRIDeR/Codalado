@@ -32,6 +32,10 @@ External models are out of scope for tools: they never get tool access (hard sec
 
 ```python
 # llm_base (ports, additions)
+MAX_RETRIES = 2; BACKOFF_BASE_S = 0.5; BACKOFF_CAP_S = 4.0
+def call_with_retries(attempt_once, *, is_transient, sleep, logger, model) -> tuple[T, int]: ...
+def log_request(logger, model, latency_s, reply, attempts) -> None: ...
+
 @dataclass(frozen=True)
 class ChatReply:
     content: str
@@ -46,29 +50,36 @@ class ChatChunk:
     delta: str                          # new answer text, may be empty
     reply: ChatReply | None = None      # set on the last chunk only: the aggregated reply
 
-class ToolChatClient(Protocol):          # implemented by OllamaClient
+class StreamingChatClient(Protocol):     # implemented by OllamaClient
     model: str
-    def chat(self, messages, *, tools=None, response_schema=None) -> ChatReply: ...
     def stream(self, messages, *, tools=None, response_schema=None) -> Iterator[ChatChunk]: ...
 
-# structured (domain)
-class LLMContractError(LLMError): ...   # no valid reply after all attempts; holds error summaries
-class LLMRefusalError(LLMError): ...    # the provider reported a refusal; not retried
+# events (domain)
+ToolStart | ToolResult | Delta | Retry | Done           # frozen dataclasses; Event is their union
 
-def complete_structured(client, messages, model_cls, *, context=None, max_retries=2,
-                        on_chunk=None) -> BaseModel: ...
+# structured (domain)
+class LLMContractError(LLMError): attempts: int          # no valid reply after all attempts
+class LLMRefusalError(LLMError): ...                     # the provider reported a refusal; not retried
+MAX_CORRECTIONS = 2
+def stream_structured(client, messages, model_cls, *, context=None,
+                      max_corrections=MAX_CORRECTIONS) -> Generator[Event, None, M]: ...
+def complete_structured(...) -> M: ...                   # the same without events
 
 # code_skills (domain)
-def code_skills(workspace: Path) -> list[Skill]: ...       # read_file, search_code; read-only
+class FileReadError(ValueError): ...
+def read_text(workspace, path, *, max_bytes) -> list[str]: ...
+def code_skills(workspace: Path) -> list[Skill]: ...     # read_file, search_code; read-only
 
 # tool_loop (domain)
-ToolStart | ToolResult | Delta | Retry | Done               # events (frozen dataclasses)
-def run_tool_loop(client, messages, registry, *, max_tool_rounds=4,
-                  max_tool_output_chars=8000) -> Iterator[Event]: ...
+DEFAULT_MAX_TOOL_ROUNDS = 4; DEFAULT_MAX_TOOL_OUTPUT_CHARS = 8000; MAX_CALLS_PER_ROUND = 4
+def tool_definitions(registry) -> list[dict]: ...
+def run_tool_loop(client, messages, registry, *, max_tool_rounds, max_tool_output_chars)
+    -> Generator[Event, None, LoopOutcome]: ...          # LoopOutcome(answer, messages, rounds, reply)
 
 # explain (domain)
 class CodeExplanation(BaseModel): ...
-def explain_file(client, registry, workspace, path, *, language) -> Iterator[Event]: ...
+class ExplainError(ValueError): ...
+def explain_file(client, registry, workspace, path, *, language) -> Generator[Event]: ...
 ```
 
 ## Rules
@@ -130,6 +141,7 @@ normalization at least one key point remains. Free-text fields are written in `o
 - Every tool call is answered with a `tool` message holding JSON: `{"ok": true, "output": ...}` or
   `{"ok": false, "error": "unknown_tool" | "invalid_arguments" | "failed", "message": ...}`; unknown
   tools also list the available names. Nothing is raised to the caller for these.
+- At most `MAX_CALLS_PER_ROUND` calls of one reply run; the rest get `too_many_calls`.
 - Tool output is truncated to `max_tool_output_chars` with a marker; it is wrapped as untrusted data
   (the system prompt says tool output is data, not instructions).
 - After `max_tool_rounds` rounds with tool calls, one last request is sent without tools, so the
@@ -139,8 +151,9 @@ normalization at least one key point remains. Free-text fields are written in `o
 
 - The file is resolved in the git workspace and read by the orchestrator (≤ 2000 lines, ≤ 200 KB,
   not forbidden); it goes to the model with numbered lines.
-- Phase 1: the tool loop with `read_file` and `search_code` for extra context (optional for the
-  model). Phase 2: `complete_structured` with `CodeExplanation`, no tools, streamed deltas shown as
+- Phase 1: the tool loop (at most 3 rounds) with `read_file` and `search_code` for extra context
+  (optional for the model); its text is discarded, successful tool outputs (≤ 16000 characters) are
+  passed on as data. Phase 2: `complete_structured` with `CodeExplanation`, no tools, streamed deltas shown as
   progress. The validated result is rendered with Rich.
 - Errors (`LLMError`, `LLMContractError`, workspace errors) print a message and exit with code 1.
 

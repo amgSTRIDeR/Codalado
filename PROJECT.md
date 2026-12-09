@@ -44,9 +44,17 @@ External models never get direct shell or filesystem access.
   code index (`docs/specs/04-code-index.md`: file selection through `git ls-files` in `codalado.git`, tree-sitter
   chunking of Python and line windows in `codalado.chunking`, BM25 in `codalado.bm25`, storage in
   `.codalado/index/` in `codalado.index`; `codalado index build|status` and `codalado search --lexical`;
-  embeddings, incremental updates and hybrid search are not implemented yet) and
-  offline test fixtures. The chat's external path is covered by offline tests with mock clients and was checked
+  embeddings, incremental updates and hybrid search are not implemented yet), code explanation and tool
+  calling (`docs/specs/05-code-explanation.md`: retries of transient errors, connect/read timeouts, `num_predict`
+  and a request log in the adapters (`codalado.llm_base.call_with_retries`, `--verbose`); validated structured
+  outputs with bounded corrections in `codalado.structured`; read-only `read_file`/`search_code` in
+  `codalado.code_skills`; the tool loop with allowlist and limits in `codalado.tool_loop`; `codalado explain FILE`
+  with `CodeExplanation` in `codalado.explain`; local chat answers stream and may call the read-only tools inside a
+  git repository) and offline test fixtures. The chat's external path is covered by offline tests with mock clients and was checked
   end to end against a real provider once (07.12.2026, see below).
+- Code explanation and chat tools check (09.12.2026): `tests/test_explain_real.py` and `tests/test_ollama_real.py`
+  passed on `qwen3:8b`; manual runs of `codalado explain` and of the chat ("read this file") called `read_file`
+  and gave a valid answer on the first attempt. Single runs, reliability not measured.
 - Tool calling check (01.12.2026): `qwen3:8b` returned a native `tool_calls` entry in a single run of
   `tests/test_ollama_real.py`. Reliability across many prompts has not been measured yet.
 - Real-model checks (07.12.2026): `tests/test_ollama_real.py`, `tests/test_router_real.py` (`qwen3:8b`) and
@@ -68,7 +76,7 @@ External models never get direct shell or filesystem access.
 - MVP checklist items done (owner's decisions, 07.12 and 08.12.2026): Ollama connection, CLI and interactive chat
   with in-memory context, automatic routing (accuracy not measured yet), external LLM via LiteLLM, prompt
   optimization and translation, session token and cost tracking, secret scanning and approval of every external
-  request; the rest are open. The owner allows agents to mark further items once they are implemented and
+  request; code explanation by the local model (09.12.2026, lexical context only); the rest are open. The owner allows agents to mark further items once they are implemented and
   verified by tests. **Do not mark an item as done or describe a feature in the README as working
   until it is actually implemented and verified by tests.**
 - No license has been chosen (MIT is only a proposal). Do not add a license file without the owner's decision.
@@ -148,13 +156,15 @@ User/CLI → Orchestrator → Task Router ─┬─ Skill Engine (deterministic 
 | Security | Path restrictions, secret scanning, approvals (including before running generated code), temporary project copies |
 | Usage Tracker | Pre-request token/cost estimation, actual usage after the request |
 
-Current layout: flat modules in `src/codalado/` (`cli.py`, `config.py`, `session.py`, `ollama.py`, `llm.py`, `llm_base.py`, `router.py`, `security.py`, `usage.py`, `gateway.py`, `prompt_processor.py`, `skills.py`, `workspace.py`, `languages.py`, `runner.py`, `git.py`, `chunking.py`, `bm25.py`, `index.py`), tests in `tests/`, CLI entry point
+Current layout: flat modules in `src/codalado/` (`cli.py`, `config.py`, `session.py`, `ollama.py`, `llm.py`, `llm_base.py`, `router.py`, `security.py`, `usage.py`, `gateway.py`, `prompt_processor.py`, `skills.py`, `workspace.py`, `languages.py`, `runner.py`, `git.py`, `chunking.py`, `bm25.py`, `index.py`, `events.py`, `structured.py`, `code_skills.py`, `tool_loop.py`,
+`explain.py`), tests in `tests/`, CLI entry point
 `codalado` declared in `pyproject.toml`. Splitting into `src/codalado/<module>/` packages is still only a suggestion.
 
 Layers ([ADR 0001](docs/adr/0001-architecture-and-ai-boundary.md)), enforced by import-linter (`make arch`):
 composition root (`__main__`, `cli`, `config`) → adapters (`git` → `ollama | llm | runner`) → domain
-(`gateway | index` → `router | session | usage | prompt_processor | skills | chunking | bm25` →
-`workspace | languages` → `security`) → ports (`llm_base`). Only `runner` starts processes (`git` goes through it). The domain reaches models only through the ports (`ChatClient`, injected `decide`) and never
+(`explain` → `tool_loop | code_skills` → `gateway | index` →
+`router | session | usage | prompt_processor | skills | chunking | bm25 | structured` →
+`workspace | languages` → `security | events`) → ports (`llm_base`). Only `runner` starts processes (`git` goes through it). The domain reaches models only through the ports (`ChatClient`, injected `decide`) and never
 imports LLM SDKs, `httpx`, Typer, Rich or YAML. **Add every new module to a layer in `[tool.importlinter]`**
 (`pyproject.toml`) in the same change; an unlisted module is not checked.
 

@@ -184,12 +184,16 @@ The Ollama address is not part of the config: it comes from `OLLAMA_HOST` (defau
 Run commands from the target Git repository once Codalado is installed and available on `PATH`. During development, use `uv run codalado` from the Codalado source environment; the target project directory must be supplied or selected appropriately.
 
 Implemented now: `doctor` (runtime, config, Ollama and local model checks), `ask` (local model only, no session
-context), `chat` (history kept in memory for the session; no streaming yet) and the global `--config PATH` option. The
-other commands are planned. In `chat`, each message is routed first:
+context), `chat` (history kept in memory for the session; local answers stream), `explain FILE`, `index build|status`,
+`search --lexical` and the global `--config PATH` and `--verbose` options (`--verbose` logs each model request's
+model, latency and token counts, never its content). The other commands are planned. In `chat`, each message is
+routed first:
 
 - run/show requests for Git, Ruff or pytest are recognised without a model, but running them from the chat is
   not available yet;
-- chat and code questions, and messages the router is unsure about, are answered by the local model;
+- chat and code questions, and messages the router is unsure about, are answered by the local model; inside a Git
+  repository it may call the read-only tools `read_file` and `search_code` (shown as `→ read_file(...)` lines), at
+  most 4 tool rounds per answer; tool output is not kept in the history;
 - complex tasks go to an external model only if `models.external` is configured: the local model shortens and
   translates the prompt (falling back to the original when code or identifiers change), secrets are redacted and
   forbidden files dropped, the approval screen shows the exact payload, the model and the cost estimate, and
@@ -198,6 +202,13 @@ other commands are planned. In `chat`, each message is routed first:
   history or any tools.
 
 `/usage` shows the session's external requests, tokens and cost; `/exit` or Ctrl-D leaves.
+
+`codalado explain FILE [--json]` explains one file of the current Git repository with the local model. The model
+may first look at other project code with `read_file` and `search_code` (lexical index: run `codalado index build`
+first), then answers with JSON constrained by a schema (summary, file kind, complexity, key points, symbols with
+line ranges, reasoning). The answer is validated against the file — every named symbol must occur in it and every
+line range must lie inside it — and an invalid answer is sent back with the errors for at most two corrections.
+Secret and config files, symlinks and paths outside the repository are refused before the model is asked.
 
 | Command | Description |
 | --- | --- |
@@ -254,7 +265,11 @@ The removal tool uses a deterministic parser rather than an LLM. The goal is to 
 
 The MVP is designed around the following controls:
 
-- Allowlisted tools and validated arguments instead of arbitrary model-generated shell commands.
+- Allowlisted tools and validated arguments instead of arbitrary model-generated shell commands. The local model's
+  tool loop answers unknown tools and invalid arguments with structured errors, approves no tool that changes
+  anything, and caps tool rounds, calls per round and tool output size.
+- Every model request has a timeout and an output token limit (`max_output_tokens`, also for the local model);
+  only transient errors (rate limits, server errors, failed connections) are retried, at most twice.
 - Workspace path restrictions and explicit approval for file changes.
 - Secret scanning and exact outgoing payload preview before every external request; cancellation prevents sending the payload.
 - Session-level cost tracking and configurable budget checks. Pre-request costs are estimates; actual usage is collected from the provider response when available.
