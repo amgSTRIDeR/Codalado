@@ -6,7 +6,7 @@ both depend on it without importing each other.
 
 import logging
 import math
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -151,4 +151,23 @@ class ChatClient(Protocol):
 
     def chat(self, messages: Sequence[Mapping[str, Any]]) -> ChatReply:
         """Send a chat request. Raises ``LLMError`` on failure."""
+        ...
+
+
+class StreamingChatClient(Protocol):
+    """A client that streams replies, optionally offering tools or constraining JSON.
+
+    Implemented by ``OllamaClient``: only the local model gets tools.
+    """
+
+    model: str
+
+    def stream(
+        self,
+        messages: Sequence[Mapping[str, Any]],
+        *,
+        tools: Sequence[Mapping[str, Any]] | None = None,
+        response_schema: Mapping[str, Any] | None = None,
+    ) -> Iterator[ChatChunk]:
+        """Yield text deltas, then one chunk with the aggregated reply. Raises ``LLMError``."""
         ...

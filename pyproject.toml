@@ -70,10 +70,11 @@ layers = [
     "git",
     "ollama | llm | runner",
     "gateway | index",
-    "router | session | usage | prompt_processor | skills | chunking | bm25",
+    "router | session | usage | prompt_processor | skills | chunking | bm25 | structured",
     "workspace | languages",
-    # Pure secret and path rules, shared by the whole domain and the adapters.
-    "security",
+    # Pure secret and path rules, shared by the whole domain and the adapters;
+    # progress events of model runs.
+    "security | events",
     "llm_base",
 ]
 
@@ -94,6 +95,8 @@ source_modules = [
     "codalado.chunking",
     "codalado.bm25",
     "codalado.index",
+    "codalado.structured",
+    "codalado.events",
     "codalado.llm_base",
 ]
 forbidden_modules = [
