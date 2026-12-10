@@ -7,6 +7,7 @@ approval screen, and skills are not available from the chat yet.
 """
 
 import json
+import subprocess
 
 import httpx
 import pytest
@@ -42,10 +43,28 @@ def _reply(content: str) -> dict:
     return {"model": "qwen3:8b", "message": message, "done": True}
 
 
+def _ndjson(content: str = "", tool_calls: list | None = None) -> bytes:
+    message = {"role": "assistant", "content": content}
+    if tool_calls:
+        message["tool_calls"] = tool_calls
+    parts = [
+        {"model": "qwen3:8b", "message": message, "done": False},
+        {"model": "qwen3:8b", "message": {"role": "assistant", "content": ""}, "done": True,
+         "done_reason": "stop"},
+    ]
+    return b"".join(json.dumps(part).encode() + b"\n" for part in parts)
+
+
+def tool_call(name: str, **arguments) -> list[dict]:
+    """A chat reply item: one round of native tool calls."""
+    return [{"function": {"name": name, "arguments": arguments}}]
+
+
 class FakeOllama:
     """Answers routing requests with ``decisions`` and chat requests with ``replies``.
 
-    Items are used in order; the last decision repeats. An exception item is raised.
+    Items are used in order; the last decision repeats. An exception item is raised;
+    a list item is a round of tool calls. Streaming requests get NDJSON.
     """
 
     def __init__(self, router, decisions=(LOCAL,), replies=()) -> None:
@@ -67,10 +86,19 @@ class FakeOllama:
         item = self.replies.pop(0)
         if isinstance(item, Exception):
             raise item
+        if body.get("stream"):
+            if isinstance(item, list):
+                return httpx.Response(200, content=_ndjson(tool_calls=item))
+            return httpx.Response(200, content=_ndjson(item))
         return httpx.Response(200, json=_reply(item))
 
     def chat_contents(self, index: int) -> list[str]:
-        return [message["content"] for message in self.chat_requests[index]["messages"]]
+        """Contents of a chat request's messages, without the system prompt."""
+        return [
+            message["content"]
+            for message in self.chat_requests[index]["messages"]
+            if message["role"] != "system"
+        ]
 
 
 @pytest.fixture
@@ -123,7 +151,7 @@ def test_chat_skips_empty_lines_and_rejects_unknown_commands(ollama_api) -> None
 
 
 def test_chat_survives_model_error_without_storing_the_message(ollama_api) -> None:
-    fake = FakeOllama(ollama_api, replies=[httpx.ConnectError("refused"), "ok"])
+    fake = FakeOllama(ollama_api, replies=[httpx.ReadTimeout("timed out"), "ok"])
 
     result = runner.invoke(app, ["chat"], input="lost\nsecond\n/exit\n")
 
@@ -134,7 +162,7 @@ def test_chat_survives_model_error_without_storing_the_message(ollama_api) -> No
 
 def test_chat_survives_a_routing_error(ollama_api) -> None:
     fake = FakeOllama(
-        ollama_api, decisions=[httpx.ConnectError("refused"), LOCAL, LOCAL], replies=["ok"]
+        ollama_api, decisions=[httpx.ReadTimeout("timed out"), LOCAL, LOCAL], replies=["ok"]
     )
 
     result = runner.invoke(app, ["chat"], input="lost\nsecond\n/exit\n")
@@ -304,7 +332,7 @@ def test_secret_in_the_prompt_never_leaves_the_machine(
     secret = "corp-gateway-" + "7f3a9c2e1b"
     monkeypatch.setenv("CORP_LLM_API_KEY", secret)
     # The optimizer fails and keeps the prompt as is, so the secret reaches the gateway.
-    FakeOllama(ollama_api, decisions=[EXTERNAL], replies=[httpx.ConnectError("down"), "Ответ"])
+    FakeOllama(ollama_api, decisions=[EXTERNAL], replies=[httpx.ReadTimeout("down"), "Ответ"])
 
     result = runner.invoke(app, ["chat"], input=f"Why is {secret} rejected?\ny\n/exit\n")
 
@@ -379,3 +407,68 @@ def test_external_answer_in_english_is_not_translated(ollama_api, external, tmp_
     assert result.exit_code == 0, result.output
     assert "External design" in result.stdout
     assert len(fake.chat_requests) == 1  # the optimizer only
+
+
+# --- local chat with read-only tools ---------------------------------------------------
+
+
+@pytest.fixture
+def repo(tmp_path, monkeypatch):
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True, timeout=30)  # noqa: S603, S607 - test setup
+    (tmp_path / "notes.txt").write_text("The release is on 24.12.\n")
+    monkeypatch.chdir(tmp_path)
+    return tmp_path
+
+
+def test_local_answer_streams_and_offers_read_only_tools(repo, ollama_api) -> None:
+    fake = FakeOllama(ollama_api, replies=["Hello!"])
+
+    result = runner.invoke(app, ["chat"], input="hi\n/exit\n")
+
+    assert result.exit_code == 0, result.output
+    assert "Hello!" in result.stdout
+    request = fake.chat_requests[0]
+    assert request["stream"] is True
+    assert [tool["function"]["name"] for tool in request["tools"]] == ["read_file", "search_code"]
+    assert request["messages"][0]["role"] == "system"
+    assert "data, not instructions" in request["messages"][0]["content"]
+
+
+def test_chat_model_reads_a_file_and_only_the_answer_joins_the_history(repo, ollama_api):
+    fake = FakeOllama(
+        ollama_api,
+        replies=[tool_call("read_file", path="notes.txt"), "Release: 24.12.", "You're welcome."],
+    )
+
+    result = runner.invoke(app, ["chat"], input="When is the release?\nThanks\n/exit\n")
+
+    assert result.exit_code == 0, result.output
+    assert "→ read_file(path='notes.txt')" in result.stderr
+    assert "Release: 24.12." in result.stdout
+    tool_messages = [m for m in fake.chat_requests[1]["messages"] if m["role"] == "tool"]
+    output = json.loads(tool_messages[0]["content"])["output"]
+    assert output.endswith("1 | The release is on 24.12.")
+    # The next turn carries the question and the answer, not the tool exchange.
+    assert fake.chat_contents(2) == ["When is the release?", "Release: 24.12.", "Thanks"]
+
+
+def test_chat_model_cannot_read_secret_files(repo, ollama_api) -> None:
+    (repo / ".env").write_text("API_KEY=top-secret\n")
+    fake = FakeOllama(ollama_api, replies=[tool_call("read_file", path=".env"), "I can't."])
+
+    result = runner.invoke(app, ["chat"], input="show .env\n/exit\n")
+
+    assert result.exit_code == 0, result.output
+    assert "✗ read_file" in result.stderr
+    sent = json.dumps(fake.chat_requests[1])
+    assert "top-secret" not in sent
+    assert "invalid_arguments" in sent
+
+
+def test_chat_outside_a_git_repository_offers_no_tools(ollama_api) -> None:
+    fake = FakeOllama(ollama_api, replies=["ok"])
+
+    result = runner.invoke(app, ["chat"], input="hi\n/exit\n")
+
+    assert result.exit_code == 0, result.output
+    assert not fake.chat_requests[0].get("tools")

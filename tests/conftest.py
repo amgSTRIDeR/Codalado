@@ -68,6 +68,15 @@ def _isolate_environment(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
     monkeypatch.setenv("OLLAMA_HOST", TEST_OLLAMA_URL)
 
 
+@pytest.fixture(autouse=True)
+def retry_sleeps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """Backoff delays requested by the LLM adapters; nothing actually sleeps."""
+    delays: list[float] = []
+    monkeypatch.setattr("codalado.ollama._sleep", delays.append)
+    monkeypatch.setattr("codalado.llm._sleep", delays.append)
+    return delays
+
+
 @pytest.fixture
 def real_ollama(monkeypatch: pytest.MonkeyPatch) -> None:
     """Restore the developer's ``OLLAMA_HOST`` for ``real_llm`` tests."""

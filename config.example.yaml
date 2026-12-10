@@ -10,6 +10,7 @@ models:
     model: qwen3:8b         # must be pulled: ollama pull qwen3:8b
     think: false            # reasoning mode of thinking models; slower when true
     timeout_s: 120          # seconds per request, including a cold model load
+    max_output_tokens: 4096 # Ollama num_predict: caps every answer (Ollama's default is unlimited)
   external:                 # optional; without it, requests are never sent outside
     default: standard       # tier used when the router gives none; must have a model
     tiers:                  # the local model picks a tier, never a model name

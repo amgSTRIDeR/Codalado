@@ -38,6 +38,10 @@ class SkillError(Exception):
     """A skill call was refused: unknown skill, invalid arguments or no approval."""
 
 
+class SkillDeclinedError(SkillError):
+    """A skill that changes something was not approved."""
+
+
 # Shows the skill and its exact validated arguments; only ``True`` approves.
 Approve = Callable[[Skill, BaseModel], bool]
 
@@ -70,7 +74,7 @@ class SkillRegistry:
         skill = self.get(name)
         args = _validate(skill, raw_args)
         if not skill.read_only and approve(skill, args) is not True:
-            raise SkillError(f"skill {name!r} declined by the user")
+            raise SkillDeclinedError(f"skill {name!r} declined by the user")
         return skill.run(args)
 
 

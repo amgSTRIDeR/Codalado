@@ -85,3 +85,35 @@ def test_ask_prints_markup_in_errors_literally(ollama_api) -> None:
 
     assert result.exit_code == 1
     assert "[/red] boom" in result.stderr
+
+
+def test_ask_sends_output_token_limit_from_config(ollama_api, tmp_path) -> None:
+    (tmp_path / "config.yaml").write_text("models:\n  local:\n    max_output_tokens: 300\n")
+    route = ollama_api.post("/api/chat").respond(json=_reply("ok"))
+
+    result = runner.invoke(app, ["ask", "hi"])
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(route.calls.last.request.content)["options"]["num_predict"] == 300
+
+
+def test_verbose_logs_model_latency_and_tokens_to_stderr(ollama_api) -> None:
+    ollama_api.post("/api/chat").respond(
+        json={**_reply("ok"), "prompt_eval_count": 11, "eval_count": 2, "done_reason": "stop"}
+    )
+
+    result = runner.invoke(app, ["--verbose", "ask", "private question"])
+
+    assert result.exit_code == 0, result.output
+    assert "llm_request model=qwen3:8b" in result.stderr
+    assert "input_tokens=11 output_tokens=2" in result.stderr
+    assert "private question" not in result.stderr
+
+
+def test_request_log_is_hidden_without_verbose(ollama_api) -> None:
+    ollama_api.post("/api/chat").respond(json=_reply("ok"))
+
+    result = runner.invoke(app, ["ask", "hi"])
+
+    assert result.exit_code == 0, result.output
+    assert "llm_request" not in result.stderr

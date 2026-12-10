@@ -1,5 +1,6 @@
 """Command-line interface: ``codalado <command>``."""
 
+import logging
 import os
 import sys
 from collections.abc import Callable, Mapping, Sequence
@@ -10,6 +11,7 @@ from typing import Annotated, Any
 
 import typer
 from rich.console import Console
+from rich.live import Live
 from rich.markdown import Markdown
 from rich.markup import escape
 from rich.panel import Panel
@@ -17,7 +19,10 @@ from rich.table import Table
 from rich.text import Text
 
 from codalado import git, llm, ollama
-from codalado.config import Config, ConfigError, LoadedConfig, load_config
+from codalado.code_skills import code_skills
+from codalado.config import Config, ConfigError, LoadedConfig, LocalModelConfig, load_config
+from codalado.events import Delta, Done, Retry, ToolResult, ToolStart
+from codalado.explain import CodeExplanation, ExplainError, explain_file
 from codalado.gateway import Choice, ExternalRequest, Gateway, Preview
 from codalado.index import CodeIndexError, build_index, index_status, search_lexical
 from codalado.llm_base import ChatClient, ChatReply, LLMError
@@ -32,6 +37,8 @@ from codalado.router import (
 )
 from codalado.security import secret_env_values
 from codalado.session import ChatSession
+from codalado.skills import SkillRegistry
+from codalado.tool_loop import DEFAULT_MAX_TOOL_ROUNDS, TOOLS_SYSTEM_PROMPT, run_tool_loop
 from codalado.usage import Budget, SessionUsage
 
 MIN_PYTHON = (3, 15)
@@ -46,6 +53,24 @@ class CliState:
     config_path: Path | None
 
 
+_log_handler: logging.Handler | None = None
+
+
+def _configure_logging(verbose: bool) -> None:
+    """Show the LLM request log (model, latency, tokens; never content) on stderr."""
+    global _log_handler
+    codalado_logger = logging.getLogger("codalado")
+    if _log_handler is not None:
+        codalado_logger.removeHandler(_log_handler)
+        _log_handler = None
+    if verbose:
+        # Created per invocation: stderr may have been replaced (e.g. by a test runner).
+        _log_handler = logging.StreamHandler(sys.stderr)
+        _log_handler.setFormatter(logging.Formatter("%(levelname)s %(name)s: %(message)s"))
+        codalado_logger.addHandler(_log_handler)
+        codalado_logger.setLevel(logging.INFO)
+
+
 @app.callback()
 def main(
     ctx: typer.Context,
@@ -57,9 +82,25 @@ def main(
             dir_okay=False,
         ),
     ] = None,
+    verbose: Annotated[
+        bool,
+        typer.Option(
+            "--verbose", "-v", help="Log each model request: model, latency and tokens."
+        ),
+    ] = False,
 ) -> None:
     """Codalado: a local-first AI coding assistant."""
+    _configure_logging(verbose)
     ctx.obj = CliState(config_path=config)
+
+
+def _local_client(local: LocalModelConfig) -> ollama.OllamaClient:
+    return ollama.OllamaClient(
+        local.model,
+        timeout=local.timeout_s,
+        think=local.think,
+        max_output_tokens=local.max_output_tokens,
+    )
 
 
 def _load_config_or_exit(ctx: typer.Context) -> LoadedConfig:
@@ -147,7 +188,7 @@ def ask(
     if not question.strip():
         raise typer.BadParameter("question must not be empty", param_hint="QUESTION")
     local = _load_config_or_exit(ctx).config.models.local
-    client = ollama.OllamaClient(local.model, timeout=local.timeout_s, think=local.think)
+    client = _local_client(local)
 
     try:
         with err_console.status(f"Asking {escape(local.model)}..."):
@@ -291,8 +332,12 @@ def chat(ctx: typer.Context) -> None:
     """
     config = _load_config_or_exit(ctx).config
     local = config.models.local
-    client = ollama.OllamaClient(local.model, timeout=local.timeout_s, think=local.think)
+    client = _local_client(local)
     session = ChatSession(client)
+    # Read-only project tools need a workspace; outside a git repository the chat has none.
+    workspace = _optional_workspace()
+    registry = SkillRegistry(code_skills(workspace) if workspace is not None else [])
+    tool_rounds = DEFAULT_MAX_TOOL_ROUNDS if workspace is not None else 0
     decide = make_local_decide(client)
     gateway = _build_gateway(config, client)
     translate = _with_status(
@@ -355,16 +400,100 @@ def chat(ctx: typer.Context) -> None:
                 f"[yellow]Route unclear ({escape(decision.reason)}); answering locally.[/yellow]"
             )
 
-        try:
-            with err_console.status(f"Asking {escape(local.model)}..."):
-                reply = session.send(text)
-        except KeyboardInterrupt:
-            err_console.print("[yellow]Request cancelled.[/yellow]")
-            continue
-        except LLMError as exc:
-            err_console.print(f"[red]Local model error:[/red] {escape(str(exc))}")
-            continue
-        console.print(Markdown(reply.content))
+        _answer_locally(text, client, session, registry, tool_rounds)
+
+
+class _StreamPrinter:
+    """Shows a spinner until text arrives, then the answer as live-updated Markdown."""
+
+    def __init__(self, waiting: str) -> None:
+        self._waiting = waiting
+        self._status = err_console.status(waiting)
+        self._live: Live | None = None
+        self._text = ""
+
+    def __enter__(self) -> "_StreamPrinter":
+        self._status.start()
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self._status.stop()
+        if self._live is not None:
+            self._live.stop()
+
+    def tool(self, event: ToolStart | ToolResult) -> None:
+        # Tool rounds start after any text of the previous round: finish that text first.
+        if self._live is not None:
+            self._live.stop()
+            self._live, self._text = None, ""
+        if isinstance(event, ToolStart):
+            err_console.print(Text(_call_text(event), style="cyan"))
+        else:
+            mark = "✓" if event.ok else "✗"
+            note = ", truncated" if event.truncated else ""
+            err_console.print(Text(f"  {mark} {event.name}: {event.chars} chars{note}"))
+        self._status.start()
+
+    def delta(self, text: str) -> None:
+        self._text += text
+        if self._live is None:
+            self._status.stop()
+            self._live = Live(Markdown(self._text), console=console, refresh_per_second=8)
+            self._live.start()
+        else:
+            self._live.update(Markdown(self._text))
+
+
+def _answer_locally(
+    text: str,
+    client: ollama.OllamaClient,
+    session: ChatSession,
+    registry: SkillRegistry,
+    tool_rounds: int,
+) -> None:
+    """Answer with the local model, streamed; it may call read-only project tools.
+
+    Only the user's message and the final answer join the history: tool output is
+    project content and is not carried into later turns.
+    """
+    system = [{"role": "system", "content": TOOLS_SYSTEM_PROMPT}] if tool_rounds else []
+    messages = [*system, *session.messages, {"role": "user", "content": text}]
+    outcome = None
+    try:
+        with _StreamPrinter(f"Asking {escape(client.model)}...") as printer:
+            loop = run_tool_loop(client, messages, registry, max_tool_rounds=tool_rounds)
+            while outcome is None:
+                try:
+                    event = next(loop)
+                except StopIteration as stop:
+                    outcome = stop.value
+                    break
+                if isinstance(event, ToolStart | ToolResult):
+                    printer.tool(event)
+                elif isinstance(event, Delta):
+                    printer.delta(event.text)
+    except KeyboardInterrupt:
+        err_console.print("[yellow]Request cancelled.[/yellow]")
+        return
+    except LLMError as exc:
+        err_console.print(f"[red]Local model error:[/red] {escape(str(exc))}")
+        return
+    if not outcome.answer.strip():
+        err_console.print("[red]Local model error:[/red] the model returned an empty answer")
+        return
+    session.record(text, outcome.answer)
+    if outcome.reply.truncated:
+        err_console.print(
+            "[yellow]The answer was cut off at the output token limit.[/yellow] Raise "
+            "models.local.max_output_tokens in config.yaml for longer answers."
+        )
+
+
+def _optional_workspace() -> Path | None:
+    try:
+        return git.toplevel(Path.cwd())
+    except git.GitError:
+        return None
 
 
 def _answer_externally(
@@ -402,6 +531,100 @@ def _answer_externally(
             "[yellow]The answer was cut off at the output token limit.[/yellow] Raise "
             "models.external.max_output_tokens in config.yaml for longer answers."
         )
+
+
+def _workspace_path(workspace: Path, path: Path) -> str:
+    """``path`` (relative to the current directory) as a workspace-relative POSIX path.
+
+    Not resolved here: symlinks and escapes are refused by the workspace rules later.
+    """
+    absolute = Path(os.path.abspath(Path.cwd() / path))
+    try:
+        return absolute.relative_to(workspace).as_posix()
+    except ValueError:
+        return path.as_posix()  # outside the workspace: refused with the user's spelling
+
+
+def _call_text(event: ToolStart) -> str:
+    arguments = ", ".join(f"{key}={value!r}" for key, value in event.arguments.items())
+    return f"→ {event.name}({arguments[:200]})"
+
+
+def _print_explanation(path: str, explanation: CodeExplanation) -> None:
+    title = f"{path} · {explanation.kind} · complexity {explanation.complexity}"
+    console.print(Panel(Text(explanation.summary), title=Text(title), title_align="left"))
+    for point in explanation.key_points:
+        console.print(Text(f"• {point}"))
+    if explanation.symbols:
+        table = Table("Symbol", "Kind", "Lines", "Role")
+        for symbol in explanation.symbols:
+            table.add_row(
+                Text(symbol.name),
+                Text(symbol.kind),
+                Text(f"{symbol.line_start}-{symbol.line_end}"),
+                Text(symbol.role),
+            )
+        console.print(table)
+    console.print(Text(f"Why: {explanation.reasoning}", style="dim"))
+
+
+@app.command()
+def explain(
+    ctx: typer.Context,
+    file: Annotated[Path, typer.Argument(help="File to explain, inside the git repository.")],
+    as_json: Annotated[
+        bool, typer.Option("--json", help="Print the validated explanation as JSON.")
+    ] = False,
+) -> None:
+    """Explain a file with the local model (read-only tools, validated structured answer)."""
+    config = _load_config_or_exit(ctx).config
+    local = config.models.local
+    workspace = _workspace_or_exit()
+    path = _workspace_path(workspace, file)
+    client = _local_client(local)
+    registry = SkillRegistry(code_skills(workspace))
+
+    explanation: CodeExplanation | None = None
+    received = 0
+    try:
+        progress = f"Explaining {escape(path)} with {escape(local.model)}..."
+        with err_console.status(progress) as status:
+            for event in explain_file(
+                client, registry, workspace, path, language=config.output.language
+            ):
+                if isinstance(event, ToolStart):
+                    err_console.print(Text(_call_text(event), style="cyan"))
+                elif isinstance(event, ToolResult):
+                    mark = "✓" if event.ok else "✗"
+                    note = ", truncated" if event.truncated else ""
+                    err_console.print(Text(f"  {mark} {event.name}: {event.chars} chars{note}"))
+                elif isinstance(event, Retry):
+                    err_console.print(
+                        Text(f"Answer rejected (attempt {event.attempt}), asking the model to "
+                             f"fix it:\n{event.reason}", style="yellow")
+                    )
+                    received = 0
+                elif isinstance(event, Delta):
+                    received += len(event.text)
+                    status.update(f"Writing the explanation... {received} chars")
+                elif isinstance(event, Done):
+                    explanation = event.result
+    except ExplainError as exc:
+        err_console.print(Text(f"Cannot explain {path}: {exc}", style="red"))
+        raise typer.Exit(code=1) from exc
+    except KeyboardInterrupt:
+        err_console.print("[yellow]Request cancelled.[/yellow]")
+        raise typer.Exit(code=1) from None
+    except LLMError as exc:
+        err_console.print(Text(f"Local model error: {exc}", style="red"))
+        raise typer.Exit(code=1) from exc
+
+    if explanation is None:  # pragma: no cover - explain_file always ends with Done
+        raise typer.Exit(code=1)
+    if as_json:
+        console.print_json(explanation.model_dump_json())
+    else:
+        _print_explanation(path, explanation)
 
 
 index_app = typer.Typer(help="Build and inspect the local code index.", no_args_is_help=True)

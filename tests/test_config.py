@@ -56,6 +56,7 @@ def test_empty_file_means_defaults(tmp_path) -> None:
         ("models:\n  local:\n    provider: openai\n", r"models\.local\.provider"),
         ("models:\n  local:\n    timeout_s: 0\n", r"models\.local\.timeout_s"),
         ("models:\n  local:\n    think: maybe\n", r"models\.local\.think"),
+        ("models:\n  local:\n    max_output_tokens: 0\n", r"models\.local\.max_output_tokens"),
         ("models:\n  external:\n    tiers: {}\n", r"models\.external\.tiers"),
         (
             "models:\n  external:\n    tiers:\n      premium: a/b\n",
@@ -86,6 +87,7 @@ def test_empty_file_means_defaults(tmp_path) -> None:
         "bad-provider",
         "zero-timeout",
         "bad-think",
+        "zero-local-output-tokens",
         "no-tiers",
         "unknown-tier",
         "blank-model",
@@ -183,3 +185,7 @@ def test_example_config_is_valid() -> None:
     assert config.models.external is not None
     assert set(config.models.external.tiers) == set(ExternalTier)
     assert config.output.language == "ru"
+
+
+def test_local_output_tokens_are_limited_by_default() -> None:
+    assert load_config().config.models.local.max_output_tokens == 4096

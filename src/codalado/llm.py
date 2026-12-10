@@ -9,15 +9,29 @@ External Gateway exists (secret scanning, payload preview, cost estimate,
 explicit approval), nothing in the CLI may call this module.
 """
 
+import logging
 import os
+import time
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from codalado.llm_base import ChatReply, CostEstimate, LLMError, Usage
+from codalado.llm_base import (
+    ChatReply,
+    CostEstimate,
+    LLMError,
+    Usage,
+    call_with_retries,
+    log_request,
+)
 from codalado.security import redact, secret_env_values
 
 DEFAULT_TIMEOUT_S = 60.0
 
+logger = logging.getLogger(__name__)
+
+
+# Replaced in tests, so backoff delays take no time.
+_sleep = time.sleep
 
 class ExternalLLMError(LLMError):
     """The external provider is unreachable, timed out or returned an error."""
@@ -61,6 +75,28 @@ def _litellm_errors() -> tuple[type[Exception], ...]:
     )
 
 
+def _is_transient(exc: Exception) -> bool:
+    """Rate limits, server-side failures and failed connections may pass on a retry.
+
+    A timeout is not retried (the request already used the whole budget), nor is
+    any 4xx error such as a bad request, a bad key or a denied permission.
+    """
+    from litellm import exceptions as e
+
+    if isinstance(exc, e.Timeout):
+        return False
+    return isinstance(
+        exc,
+        (
+            e.RateLimitError,
+            e.InternalServerError,
+            e.ServiceUnavailableError,
+            e.BadGatewayError,
+            e.APIConnectionError,
+        ),
+    )
+
+
 def _litellm_token_counter(model: str, messages: list[Mapping[str, Any]]) -> int:
     return _litellm().token_counter(model=model, messages=messages)
 
@@ -93,10 +129,22 @@ def _cost(model: str, input_tokens: int, output_tokens: int) -> float | None:
     return input_tokens * prices[0] + output_tokens * prices[1]
 
 
-def _send(messages: Sequence[Mapping[str, Any]], **kwargs: Any) -> Any:
-    """Call LiteLLM and map provider errors to a redacted ``ExternalLLMError``."""
+def _send(messages: Sequence[Mapping[str, Any]], **kwargs: Any) -> tuple[Any, int]:
+    """Call LiteLLM with our retry policy; map provider errors to a redacted ``ExternalLLMError``.
+
+    Returns the response and the number of attempts. LiteLLM's and the provider
+    SDK's own retries are turned off, so attempts are bounded in one place.
+    """
     try:
-        return _litellm_completion(messages=messages, **kwargs)
+        return call_with_retries(
+            lambda: _litellm_completion(
+                messages=messages, max_retries=0, num_retries=0, **kwargs
+            ),
+            is_transient=_is_transient,
+            sleep=_sleep,
+            logger=logger,
+            model=kwargs["model"],
+        )
     except _litellm_errors() as exc:
         # Provider errors may echo the API key or parts of the request.
         error = redact(f"{exc.__class__.__name__}: {exc}", secret_env_values(os.environ))
@@ -120,7 +168,7 @@ def complete(
 
     Raises ``ExternalLLMError`` on failure.
     """
-    response = _send(messages, model=model, timeout=timeout)
+    response, _attempts = _send(messages, model=model, timeout=timeout)
     return response.choices[0].message.content or ""
 
 
@@ -157,20 +205,26 @@ class ExternalClient:
         self.timeout = timeout
 
     def chat(self, messages: Sequence[Mapping[str, Any]]) -> ChatReply:
-        response = _send(
+        started = time.monotonic()
+        response, attempts = _send(
             messages, model=self.model, timeout=self.timeout, max_tokens=self.max_tokens
         )
         choice = response.choices[0]
         content = choice.message.content or ""
-        if not content.strip():
+        refusal = getattr(choice.message, "refusal", None) or None
+        reply = ChatReply(
+            content=content,
+            tool_calls=[],
+            usage=_usage(self.model, response),
+            truncated=choice.finish_reason == "length",
+            finish_reason=choice.finish_reason,
+            refusal=refusal,
+        )
+        log_request(logger, self.model, time.monotonic() - started, reply, attempts)
+        if refusal is None and not content.strip():
             # Thinking models count reasoning against max_tokens and may spend all of it.
             raise ExternalLLMError(
                 f"the model returned an empty answer (finish_reason={choice.finish_reason}); "
                 "raise models.external.max_output_tokens if it spent them on reasoning"
             )
-        return ChatReply(
-            content=content,
-            tool_calls=[],
-            usage=_usage(self.model, response),
-            truncated=choice.finish_reason == "length",
-        )
+        return reply
