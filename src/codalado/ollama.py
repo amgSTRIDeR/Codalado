@@ -179,14 +179,6 @@ def chat(
     """
     request = _request(model, messages, tools, think, response_schema, max_output_tokens)
     started = time.monotonic()
-
-    def attempt_once() -> Any:
-        with _client(timeout) as client:
-            try:
-                return client.chat(**request)
-            except _CLIENT_ERRORS:
-                raise  # left unwrapped for the retry policy
-
     response, attempts = _with_retries(model, lambda: _send_once(timeout, request))
     reply = ChatReply(
         content=response.message.content or "",
