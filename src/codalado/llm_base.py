@@ -171,3 +171,16 @@ class StreamingChatClient(Protocol):
     ) -> Iterator[ChatChunk]:
         """Yield text deltas, then one chunk with the aggregated reply. Raises ``LLMError``."""
         ...
+
+
+class EmbeddingPort(Protocol):
+    """Turns texts into vectors for the code index. Implemented by the local (Ollama) adapter.
+
+    Index content never goes to an external embedding API (hard security rule 9).
+    """
+
+    model: str  # stored with the index: a different model means a rebuild
+
+    def embed(self, texts: Sequence[str]) -> list[list[float]]:
+        """One vector per text, in order, all of the same length. Raises ``LLMError``."""
+        ...

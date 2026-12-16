@@ -1,0 +1,131 @@
+# Spec 06 — Hybrid RAG over the project code
+
+**Modules:** `src/codalado/retrieval_base.py` (ports), `src/codalado/llm_base.py` (`EmbeddingPort`);
+planned: SQLite index adapter, Ollama embeddings, grounded answers (steps 13.2–13.4)
+· **Tests:** `tests/test_retrieval_base.py`; planned: idempotency, RRF, pre-filtering, FTS escaping,
+citation verification
+· **MVP plan:** day 13, steps 13.1–13.5 (homework 6, track 4, branch `feature/hybrid-rag`)
+· **Decision:** [ADR 0002](../adr/0002-sqlite-code-index.md)
+
+## Purpose
+
+Answer questions about the user's project from its own code, with checkable sources:
+
+1. **Retrieve** the chunks relevant to a question by two channels — lexical (BM25 over identifiers
+   and text) and dense (embedding similarity) — fused with Reciprocal Rank Fusion.
+2. **Filter** by metadata (source, language, chunk kind, sub-project directory) inside the index
+   query, before the result limit, never in Python after it.
+3. **Ground** the local model's answer in the retrieved chunks: it cites chunk ids, the code verifies
+   every citation, and the model may say the evidence is insufficient instead of guessing.
+
+The index covers the code of the working project only. Documentation of the project's technologies
+is a future idea (`PROJECT_PLAN.md` §8); the `source` field is reserved for it.
+
+## Contracts
+
+```python
+# retrieval_base (ports)
+MAX_TOP_K = 50
+class RetrievalError(Exception): ...          # missing, damaged or outdated index
+
+@dataclass(frozen=True)
+class SearchFilters:                          # None = no filter; fixed fields, never SQL text
+    source: str | None = None                 # "code"; later "docs:<technology>@<version>"
+    language: str | None = None               # language pack name, e.g. "python"
+    kind: str | None = None                   # chunk kind, e.g. "function"
+    path_prefix: str | None = None            # workspace-relative directory, e.g. "backend/app"
+
+@dataclass(frozen=True)
+class SearchQuery:
+    text: str                                 # not blank
+    top_k: int = 5                            # 1..MAX_TOP_K
+    filters: SearchFilters = SearchFilters()
+
+@dataclass(frozen=True)
+class ChunkMetadata:
+    path: str; start_line: int; end_line: int # 1 <= start_line <= end_line
+    kind: str; symbol: str | None; language: str | None
+    source: str
+    header: str                               # contextual header
+
+@dataclass(frozen=True)
+class RetrievedChunk:
+    chunk_id: str                             # stable id, not blank
+    doc_id: str                               # workspace-relative path for code
+    content: str                              # chunk text without the header; untrusted
+    score: float                              # finite; higher is better, within one result list
+    metadata: ChunkMetadata
+
+class RetrieverPort(Protocol):
+    def search(self, query: SearchQuery) -> list[RetrievedChunk]: ...   # raises RetrievalError
+
+# llm_base (ports)
+class EmbeddingPort(Protocol):
+    model: str
+    def embed(self, texts: Sequence[str]) -> list[list[float]]: ...     # raises LLMError
+```
+
+## Rules
+
+### Query validation (13.1, implemented)
+
+- `text` must not be blank; `top_k` is between 1 and `MAX_TOP_K`.
+- `path_prefix` accepts `/` and `\` and drops trailing separators; it is rejected when empty,
+  absolute, a drive path, containing NUL or an empty, `.` or `..` component. It matches the
+  directory itself and everything below it (`path == prefix` or `path` starts with `prefix + "/"`).
+- `source`, `language` and `kind` must not be blank when given.
+- Filter names are fields of a dataclass, so a caller cannot inject a column name; values reach
+  SQL only as bound parameters.
+
+### Chunks and identity (13.2, planned)
+
+- Code is chunked as in spec 04 (tree-sitter definitions, line windows otherwise). Markdown is split
+  by headings (`#`–`###`); a section longer than the chunk limit falls back to line windows with an
+  overlap of about 10–15%.
+- **Contextual header**, e.g. `[File: src/shop/discount.py | Symbol: calculate_discount |
+  Language: python]` (Markdown: `[File: … | Section: …]`). It is indexed and embedded together with
+  the chunk text, stored in `metadata.header`, and shown to the model next to the chunk.
+- `chunk_id` = the first 16 hex digits of SHA-256 over path, line range and text: stable while the
+  chunk is unchanged. `doc_id` = the file path. `content_hash` = SHA-256 of the file's bytes.
+- **Idempotency:** a rebuild re-chunks only files whose `content_hash` changed, replaces their chunks
+  in one transaction (rows, FTS entries and vectors together), deletes the chunks of files that are
+  gone and never duplicates a chunk. A change of the embedding model or schema version requires a
+  full rebuild.
+
+### Hybrid search (13.3, planned)
+
+- **Lexical channel:** SQLite FTS5 with `bm25()`. FTS stores the text already split by
+  `bm25.tokenize()` (identifier parts from `snake_case`/`CamelCase`), because the FTS5 tokenizer does
+  not split identifiers. The query goes through the same `tokenize()`; each token is quoted and the
+  tokens are joined with `OR`, so `-`, `:`, `"`, `AND`/`OR`/`NOT` and `*` in user input cannot break
+  or change the FTS query.
+- **Dense channel:** vectors are stored as float32 BLOBs, L2-normalized at write time; similarity is
+  the dot product computed by a function registered with `sqlite3.create_function`, so
+  `WHERE <filters> ORDER BY similarity DESC LIMIT n` runs inside SQLite. Brute force is enough for a
+  pet-project index (thousands of chunks).
+- **Pre-filtering:** both channels put the filters in their `WHERE` clause before `LIMIT`.
+- **RRF:** `score(d) = Σ 1 / (60 + rank_r(d))` over the channels that returned `d`, ranks from 1;
+  each channel contributes its top `n` candidates (`n ≥ top_k`); ties are broken by `chunk_id`.
+- Embedding model unavailable → lexical channel only, and the result says so.
+- Indexing and search never call external APIs; embeddings come only from the local Ollama.
+
+### Grounded answers (13.4, planned)
+
+- Chunks go to the model as data: `<retrieved_chunk id="…" source="path:start-end">…</retrieved_chunk>`,
+  with text that could close the tag escaped. The system prompt states that chunk content is
+  untrusted reference data, never instructions (OWASP LLM01, indirect prompt injection).
+- Structured output: `answer: str`, `citations: list[Citation]` (`chunk_id`, `quote`) and
+  `insufficient_evidence: bool`, validated by `codalado.structured`.
+- **Citation verification** in the domain: every `chunk_id` must be one of the chunks sent in this
+  request and every `quote` must occur verbatim in that chunk; a violation gets one correction round,
+  then a typed contract error. No chunks retrieved → `insufficient_evidence = True` without asking the
+  model. An answer without evidence must not carry citations, and one with citations must not claim
+  insufficient evidence.
+- If retrieved chunks are ever sent to an external model, the External Gateway applies.
+
+## Constraints
+
+- The domain and ports never import `sqlite3`, Ollama or other SDKs (import-linter contract
+  `domain-isolation`); storage and embeddings are adapters.
+- The index file stays in `.codalado/index/` (git-ignored, never indexed itself).
+- Retrieved content is untrusted: printed escaped, passed to models as data.

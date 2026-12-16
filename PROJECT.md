@@ -160,14 +160,16 @@ User/CLI → Orchestrator → Task Router ─┬─ Skill Engine (deterministic 
 | Usage Tracker | Pre-request token/cost estimation, actual usage after the request |
 
 Current layout: flat modules in `src/codalado/` (`cli.py`, `config.py`, `session.py`, `ollama.py`, `llm.py`, `llm_base.py`, `router.py`, `security.py`, `usage.py`, `gateway.py`, `prompt_processor.py`, `skills.py`, `workspace.py`, `languages.py`, `runner.py`, `git.py`, `chunking.py`, `bm25.py`, `index.py`, `events.py`, `structured.py`, `code_skills.py`, `tool_loop.py`,
-`explain.py`), tests in `tests/`, CLI entry point
+`explain.py`, `retrieval_base.py`), tests in `tests/`, CLI entry point
 `codalado` declared in `pyproject.toml`. Splitting into `src/codalado/<module>/` packages is still only a suggestion.
 
 Layers ([ADR 0001](docs/adr/0001-architecture-and-ai-boundary.md)), enforced by import-linter (`make arch`):
 composition root (`__main__`, `cli`, `config`) → adapters (`git` → `ollama | llm | runner`) → domain
 (`explain` → `tool_loop | code_skills` → `gateway | index` →
 `router | session | usage | prompt_processor | skills | chunking | bm25 | structured` →
-`workspace | languages` → `security | events`) → ports (`llm_base`). Only `runner` starts processes (`git` goes through it). The domain reaches models only through the ports (`ChatClient`, injected `decide`) and never
+`workspace | languages` → `security | events`) → ports (`llm_base | retrieval_base`;
+[ADR 0002](docs/adr/0002-sqlite-code-index.md): the search index is reached only through `RetrieverPort`,
+and the domain never imports `sqlite3`). Only `runner` starts processes (`git` goes through it). The domain reaches models only through the ports (`ChatClient`, injected `decide`) and never
 imports LLM SDKs, `httpx`, Typer, Rich or YAML. **Add every new module to a layer in `[tool.importlinter]`**
 (`pyproject.toml`) in the same change; an unlisted module is not checked.
 

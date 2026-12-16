@@ -77,7 +77,8 @@ layers = [
     # Pure secret and path rules, shared by the whole domain and the adapters;
     # progress events of model runs.
     "security | events",
-    "llm_base",
+    # Ports: model clients and the search index, independent of each other.
+    "llm_base | retrieval_base",
 ]
 
 [[tool.importlinter.contracts]]
@@ -103,6 +104,7 @@ source_modules = [
     "codalado.tool_loop",
     "codalado.code_skills",
     "codalado.llm_base",
+    "codalado.retrieval_base",
 ]
 forbidden_modules = [
     "codalado.cli",
@@ -117,6 +119,8 @@ forbidden_modules = [
     "typer",
     "rich",
     "yaml",
+    # Index storage stays behind RetrieverPort (homework 6, docs/specs/06-hybrid-rag.md).
+    "sqlite3",
 ]
 
 [tool.pytest.ini_options]
