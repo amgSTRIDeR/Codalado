@@ -47,7 +47,7 @@ def test_build_writes_chunks_and_meta(workspace: Path) -> None:
     index_dir = workspace / INDEX_DIR
     records = [json.loads(line) for line in (index_dir / "chunks.jsonl").read_text().splitlines()]
     assert [(r["path"], r["symbol"]) for r in records] == [
-        ("README.md", None),
+        ("README.md", "Shop"),
         ("shop/pricing.py", "calculate_discount"),
         ("shop/pricing.py", "send_receipt"),
     ]
