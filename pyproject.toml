@@ -68,7 +68,8 @@ layers = [
     "config",
     # Git queries run through the process adapter below.
     "git",
-    "ollama | llm | runner",
+    # The SQLite index adapter uses the domain indexer's safe index directory.
+    "ollama | llm | runner | sqlite_index",
     "explain",
     "tool_loop | code_skills",
     "gateway | index",
@@ -113,6 +114,7 @@ forbidden_modules = [
     "codalado.llm",
     "codalado.runner",
     "codalado.git",
+    "codalado.sqlite_index",
     "ollama",
     "litellm",
     "httpx",

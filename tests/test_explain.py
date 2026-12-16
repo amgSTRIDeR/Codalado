@@ -20,6 +20,7 @@ from codalado.explain import (
 )
 from codalado.llm_base import ChatChunk, ChatReply, ToolCall
 from codalado.skills import SkillRegistry
+from codalado.sqlite_index import SqliteIndex
 
 SOURCE = """\
 import math
@@ -214,7 +215,7 @@ def project(tmp_path):
 
 
 def _explain(client, project, path="shop/cart.py"):
-    registry = SkillRegistry(code_skills(project))
+    registry = SkillRegistry(code_skills(project, SqliteIndex(project)))
     return list(explain_file(client, registry, project, path, language="en"))
 
 

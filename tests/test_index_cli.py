@@ -33,9 +33,20 @@ def test_index_build_reports_counts_and_skipped_files(repo: Path) -> None:
     result = runner.invoke(app, ["index", "build"])
 
     assert result.exit_code == 0, result.output
-    assert "Indexed 2 files, 2 chunks" in result.output
+    summary = "Indexed 2 files, 2 chunks (added 2, updated 0, removed 0, unchanged 0)."
+    assert summary in result.output
     assert "forbidden: 1" in result.output
-    assert (repo / ".codalado" / "index" / "meta.json").exists()
+    assert (repo / ".codalado" / "index" / "index.db").exists()
+
+
+def test_index_rebuild_reports_only_the_changes(repo: Path) -> None:
+    runner.invoke(app, ["index", "build"])
+    (repo / "shop" / "pricing.py").write_text("def other():\n    pass\n")
+
+    result = runner.invoke(app, ["index", "build"])
+
+    assert result.exit_code == 0, result.output
+    assert "(added 0, updated 1, removed 0, unchanged 1)" in result.output
 
 
 def test_index_status_before_and_after_build(repo: Path) -> None:

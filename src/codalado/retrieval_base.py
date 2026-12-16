@@ -8,11 +8,13 @@ See docs/specs/06-hybrid-rag.md.
 
 import math
 import re
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Protocol
 
 MAX_TOP_K = 50
 _DRIVE = re.compile(r"[A-Za-z]:")
+_SHA256 = re.compile(r"[0-9a-f]{64}")
 
 
 class RetrievalError(Exception):
@@ -111,4 +113,67 @@ class RetrieverPort(Protocol):
 
     def search(self, query: SearchQuery) -> list[RetrievedChunk]:
         """Best first, at most ``query.top_k`` chunks; raises ``RetrievalError``."""
+        ...
+
+
+
+@dataclass(frozen=True)
+class IndexedChunk:
+    """A chunk as the indexer stores it; ``vector`` is its embedding, if one was computed."""
+
+    chunk_id: str
+    content: str  # chunk text without the header; untrusted
+    metadata: ChunkMetadata
+    vector: tuple[float, ...] | None = None
+
+    def __post_init__(self) -> None:
+        _require_text("chunk_id", self.chunk_id)
+        if self.vector is not None and (
+            not self.vector or not all(math.isfinite(value) for value in self.vector)
+        ):
+            raise ValueError("vector must be non-empty and finite")
+
+
+@dataclass(frozen=True)
+class IndexedDocument:
+    """All chunks of one file; storing it replaces whatever the index held for ``doc_id``."""
+
+    doc_id: str  # workspace-relative path
+    content_hash: str  # SHA-256 hex digest of the file's bytes
+    chunks: tuple[IndexedChunk, ...]
+
+    def __post_init__(self) -> None:
+        _require_text("doc_id", self.doc_id)
+        if not _SHA256.fullmatch(self.content_hash):
+            raise ValueError("content_hash must be a lower-case SHA-256 hex digest")
+        seen: set[str] = set()
+        for chunk in self.chunks:
+            if chunk.chunk_id in seen:
+                raise ValueError(f"duplicate chunk_id in {self.doc_id}: {chunk.chunk_id}")
+            seen.add(chunk.chunk_id)
+            if chunk.metadata.path != self.doc_id:
+                raise ValueError(f"chunk path {chunk.metadata.path!r} is not {self.doc_id!r}")
+
+
+@dataclass(frozen=True)
+class IndexSummary:
+    built_at: str
+    chunks: int
+    documents: Mapping[str, str]  # doc_id -> content_hash
+
+
+class IndexStorePort(Protocol):
+    """Where the indexer keeps documents. Implemented next to ``RetrieverPort``."""
+
+    def summary(self) -> IndexSummary | None:
+        """What the index holds; ``None`` if it was never built. Raises ``RetrievalError``."""
+        ...
+
+    def apply(
+        self, *, upserts: Sequence[IndexedDocument], deletions: Sequence[str], built_at: str
+    ) -> None:
+        """Replace ``upserts`` and remove ``deletions`` in one transaction: all or nothing.
+
+        Raises ``RetrievalError``; the previous index then stays as it was.
+        """
         ...

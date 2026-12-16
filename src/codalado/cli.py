@@ -24,9 +24,10 @@ from codalado.config import Config, ConfigError, LoadedConfig, LocalModelConfig,
 from codalado.events import Delta, Done, Retry, ToolResult, ToolStart
 from codalado.explain import CodeExplanation, ExplainError, explain_file
 from codalado.gateway import Choice, ExternalRequest, Gateway, Preview
-from codalado.index import CodeIndexError, build_index, index_status, search_lexical
+from codalado.index import build_index, index_status
 from codalado.llm_base import ChatClient, ChatReply, LLMError
 from codalado.prompt_processor import make_optimizer, make_translator
+from codalado.retrieval_base import RetrievalError, SearchQuery
 from codalado.router import (
     Executor,
     ExternalTier,
@@ -38,6 +39,7 @@ from codalado.router import (
 from codalado.security import secret_env_values
 from codalado.session import ChatSession
 from codalado.skills import SkillRegistry
+from codalado.sqlite_index import SqliteIndex
 from codalado.tool_loop import DEFAULT_MAX_TOOL_ROUNDS, TOOLS_SYSTEM_PROMPT, run_tool_loop
 from codalado.usage import Budget, SessionUsage
 
@@ -336,7 +338,9 @@ def chat(ctx: typer.Context) -> None:
     session = ChatSession(client)
     # Read-only project tools need a workspace; outside a git repository the chat has none.
     workspace = _optional_workspace()
-    registry = SkillRegistry(code_skills(workspace) if workspace is not None else [])
+    registry = SkillRegistry(
+        code_skills(workspace, SqliteIndex(workspace)) if workspace is not None else []
+    )
     tool_rounds = DEFAULT_MAX_TOOL_ROUNDS if workspace is not None else 0
     decide = make_local_decide(client)
     gateway = _build_gateway(config, client)
@@ -582,7 +586,7 @@ def explain(
     workspace = _workspace_or_exit()
     path = _workspace_path(workspace, file)
     client = _local_client(local)
-    registry = SkillRegistry(code_skills(workspace))
+    registry = SkillRegistry(code_skills(workspace, SqliteIndex(workspace)))
 
     explanation: CodeExplanation | None = None
     received = 0
@@ -654,11 +658,16 @@ def index_build() -> None:
     files = _files_or_exit(workspace)
     now = datetime.now(UTC).isoformat(timespec="seconds")
     try:
-        stats = build_index(workspace, files, now=now)
-    except CodeIndexError as exc:
+        stats = build_index(workspace, files, SqliteIndex(workspace), now=now)
+    except RetrievalError as exc:
         err_console.print(f"[red]Error:[/red] {escape(str(exc))}")
         raise typer.Exit(code=1) from exc
-    console.print(Text(f"Indexed {stats.files} files, {stats.chunks} chunks."))
+    console.print(
+        Text(
+            f"Indexed {stats.files} files, {stats.chunks} chunks (added {stats.added}, "
+            f"updated {stats.updated}, removed {stats.removed}, unchanged {stats.unchanged})."
+        )
+    )
     if stats.skipped:
         reasons = ", ".join(f"{reason}: {count}" for reason, count in sorted(stats.skipped.items()))
         console.print(Text(f"Skipped {reasons}."))
@@ -670,8 +679,8 @@ def index_status_command() -> None:
     workspace = _workspace_or_exit()
     files = _files_or_exit(workspace)
     try:
-        status = index_status(workspace, files)
-    except CodeIndexError as exc:
+        status = index_status(workspace, files, SqliteIndex(workspace))
+    except RetrievalError as exc:
         err_console.print(f"[red]Error:[/red] {escape(str(exc))}")
         raise typer.Exit(code=1) from exc
     if status is None:
@@ -701,18 +710,18 @@ def search(
         )
     workspace = _workspace_or_exit()
     try:
-        hits = search_lexical(workspace, query, k=k)
-    except CodeIndexError as exc:
+        hits = SqliteIndex(workspace).search(SearchQuery(query, top_k=k))
+    except (RetrievalError, ValueError) as exc:
         err_console.print(f"[red]Error:[/red] {escape(str(exc))}")
         raise typer.Exit(code=1) from exc
     if not hits:
         console.print("No matches.", markup=False)
         return
     for hit in hits:
-        chunk = hit.chunk
+        meta = hit.metadata
         # Paths, symbols and code come from the project: untrusted, never markup.
-        line = Text(f"{chunk.path}:{chunk.start_line}-{chunk.end_line}", style="bold")
-        line.append(f"  {chunk.symbol or chunk.kind}  ({hit.score:.2f})")
+        line = Text(f"{meta.path}:{meta.start_line}-{meta.end_line}", style="bold")
+        line.append(f"  {meta.symbol or meta.kind}  ({hit.score:.2f})")
         console.print(line)
-        first = next((text for text in chunk.text.splitlines() if text.strip()), "")
+        first = next((text for text in hit.content.splitlines() if text.strip()), "")
         console.print(Text(f"    {first.strip()}"), overflow="ellipsis", no_wrap=True)

@@ -1,9 +1,12 @@
 # Spec 06 — Hybrid RAG over the project code
 
-**Modules:** `src/codalado/retrieval_base.py` (ports), `src/codalado/llm_base.py` (`EmbeddingPort`);
-planned: SQLite index adapter, Ollama embeddings, grounded answers (steps 13.2–13.4)
-· **Tests:** `tests/test_retrieval_base.py`; planned: idempotency, RRF, pre-filtering, FTS escaping,
-citation verification
+**Modules:** `src/codalado/retrieval_base.py` (ports), `src/codalado/llm_base.py` (`EmbeddingPort`),
+`src/codalado/chunking.py`, `src/codalado/index.py` (indexer), `src/codalado/sqlite_index.py` (adapter),
+`src/codalado/code_skills.py`, `src/codalado/cli.py`; planned: Ollama embeddings, RRF, grounded answers
+(steps 13.3–13.4)
+· **Tests:** `tests/test_retrieval_base.py`, `tests/test_chunking.py`, `tests/test_index.py`,
+`tests/test_sqlite_index.py`, `tests/test_index_cli.py`, `tests/test_code_skills.py`; planned: RRF,
+dense pre-filtering, citation verification
 · **MVP plan:** day 13, steps 13.1–13.5 (homework 6, track 4, branch `feature/hybrid-rag`)
 · **Decision:** [ADR 0002](../adr/0002-sqlite-code-index.md)
 
@@ -77,11 +80,16 @@ class EmbeddingPort(Protocol):
 - Filter names are fields of a dataclass, so a caller cannot inject a column name; values reach
   SQL only as bound parameters.
 
-### Chunks and identity (13.2, planned)
+### Chunks and identity (13.2)
 
-- Code is chunked as in spec 04 (tree-sitter definitions, line windows otherwise). Markdown is split
-  by headings (`#`–`###`); a section longer than the chunk limit falls back to line windows with an
-  overlap of about 10–15%.
+Implemented in `codalado.chunking`: Markdown sections, `context_header`, `chunk_id`, `chunk_language`.
+
+- Code is chunked as in spec 04 (tree-sitter definitions, line windows otherwise). Markdown
+  (`.md`, `.markdown`, any case) is split by ATX headings of levels 1–3 into `section` chunks whose
+  symbol is the heading trail (`Install > Ollama on the host`); deeper headings and headings inside
+  fenced code blocks stay in their section; text before the first heading is a section without a
+  symbol. A section longer than `MAX_CHUNK_LINES` (120) is cut into windows of that size that
+  overlap by `MARKDOWN_OVERLAP` (15 lines, about 12%).
 - **Contextual header**, e.g. `[File: src/shop/discount.py | Symbol: calculate_discount |
   Language: python]` (Markdown: `[File: … | Section: …]`). It is indexed and embedded together with
   the chunk text, stored in `metadata.header`, and shown to the model next to the chunk.
@@ -92,13 +100,37 @@ class EmbeddingPort(Protocol):
   gone and never duplicates a chunk. A change of the embedding model or schema version requires a
   full rebuild.
 
-### Hybrid search (13.3, planned)
+### Storage and indexing (13.2)
 
-- **Lexical channel:** SQLite FTS5 with `bm25()`. FTS stores the text already split by
+Implemented in `codalado.index` (domain) and `codalado.sqlite_index` (adapter).
+
+- Ports: `IndexStorePort` (`summary()`, `apply(upserts, deletions, built_at)`) next to
+  `RetrieverPort`; `IndexedDocument` (`doc_id`, `content_hash`, chunks) checks unique chunk ids,
+  chunk paths equal to `doc_id` and a lower-case SHA-256 digest; `IndexedChunk.vector` is optional,
+  non-empty and finite.
+- `build_index(workspace, files, store, now)` reads every eligible file and hashes it, re-chunks only
+  new and changed files, deletes files that are gone or no longer eligible, and hands all of it to
+  `store.apply` at once. `BuildStats` reports `added`, `updated`, `removed`, `unchanged` and `skipped`.
+  Invariant (property test): after any sequence of edits and builds, the index equals one built from
+  scratch, and FTS holds exactly one entry per chunk.
+- `SqliteIndex(workspace)` keeps `index.db` in the symlink-checked index directory and opens it per
+  call. Tables: `meta` (`schema_version`, `built_at`, `dimensions`), `documents`, `chunks`,
+  `chunks_fts` (FTS5) and `vectors`. Deleting a document cascades to chunks and vectors; a trigger
+  removes the FTS entry of each deleted chunk. `apply` is one transaction: any error, such as a vector
+  of another dimension, rolls everything back and raises `RetrievalError`.
+- Reading never creates the file: no file → `summary()` is `None` and search asks to build. A
+  damaged file or another schema version → `RetrievalError` asking to rebuild; a build replaces such
+  a file (the index is a cache).
+
+### Hybrid search (13.3; lexical channel done in 13.2)
+
+- **Lexical channel:** SQLite FTS5 with `bm25()`, implemented in `SqliteIndex.search`; the score is
+  `-bm25()`, so higher is better. FTS stores the text already split by
   `bm25.tokenize()` (identifier parts from `snake_case`/`CamelCase`), because the FTS5 tokenizer does
   not split identifiers. The query goes through the same `tokenize()`; each token is quoted and the
   tokens are joined with `OR`, so `-`, `:`, `"`, `AND`/`OR`/`NOT` and `*` in user input cannot break
-  or change the FTS query.
+  or change the FTS query. A query without words returns nothing. FTS5 treats `_` as part of a word,
+  so identifiers match whole as well as by their parts.
 - **Dense channel:** vectors are stored as float32 BLOBs, L2-normalized at write time; similarity is
   the dot product computed by a function registered with `sqlite3.create_function`, so
   `WHERE <filters> ORDER BY similarity DESC LIMIT n` runs inside SQLite. Brute force is enough for a

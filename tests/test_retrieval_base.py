@@ -9,6 +9,8 @@ from hypothesis import strategies as st
 from codalado.retrieval_base import (
     MAX_TOP_K,
     ChunkMetadata,
+    IndexedChunk,
+    IndexedDocument,
     RetrievedChunk,
     SearchFilters,
     SearchQuery,
@@ -111,3 +113,45 @@ def test_retrieved_chunk_rejects_blank_ids(field: str) -> None:
     values[field] = ""
     with pytest.raises(ValueError, match=field):
         RetrievedChunk(**values)  # type: ignore[arg-type]
+
+
+def _indexed(
+    chunk_id: str = "c1", path: str = "src/shop/discount.py", **extra: object
+) -> IndexedChunk:
+    return IndexedChunk(chunk_id, "def f(): ...", _metadata(path=path), **extra)  # type: ignore[arg-type]
+
+
+HASH = "a" * 64
+
+
+def test_indexed_document_keeps_its_chunks() -> None:
+    document = IndexedDocument("src/shop/discount.py", HASH, (_indexed("c1"), _indexed("c2")))
+
+    assert [chunk.chunk_id for chunk in document.chunks] == ["c1", "c2"]
+
+
+def test_indexed_document_rejects_duplicate_chunk_ids() -> None:
+    with pytest.raises(ValueError, match="duplicate chunk_id"):
+        IndexedDocument("src/shop/discount.py", HASH, (_indexed("c1"), _indexed("c1")))
+
+
+def test_indexed_document_rejects_chunks_of_another_file() -> None:
+    with pytest.raises(ValueError, match="path"):
+        IndexedDocument("src/shop/discount.py", HASH, (_indexed("c1", path="other.py"),))
+
+
+@pytest.mark.parametrize("content_hash", ["", "abc", "A" * 64, "g" * 64])
+def test_indexed_document_requires_a_sha256_hex_digest(content_hash: str) -> None:
+    with pytest.raises(ValueError, match="content_hash"):
+        IndexedDocument("src/shop/discount.py", content_hash, ())
+
+
+@pytest.mark.parametrize("vector", [(), (1.0, math.nan), (math.inf,)])
+def test_indexed_chunk_rejects_empty_or_non_finite_vectors(vector: tuple[float, ...]) -> None:
+    with pytest.raises(ValueError, match="vector"):
+        _indexed(vector=vector)
+
+
+def test_indexed_chunk_rejects_a_blank_id() -> None:
+    with pytest.raises(ValueError, match="chunk_id"):
+        _indexed(" ")

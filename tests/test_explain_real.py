@@ -14,6 +14,7 @@ from codalado.code_skills import code_skills
 from codalado.events import Done, ToolStart
 from codalado.explain import CodeExplanation, explain_file
 from codalado.skills import SkillRegistry
+from codalado.sqlite_index import SqliteIndex
 from codalado.tool_loop import TOOLS_SYSTEM_PROMPT, run_tool_loop
 
 pytestmark = [pytest.mark.real_llm, pytest.mark.usefixtures("real_ollama")]
@@ -51,7 +52,7 @@ def _client() -> ollama.OllamaClient:
 
 
 def test_explain_returns_a_validated_explanation(project) -> None:
-    registry = SkillRegistry(code_skills(project))
+    registry = SkillRegistry(code_skills(project, SqliteIndex(project)))
 
     events = list(explain_file(_client(), registry, project, "shop/cart.py", language="en"))
 
@@ -63,7 +64,7 @@ def test_explain_returns_a_validated_explanation(project) -> None:
 
 
 def test_chat_model_reads_a_file_through_the_tool_loop(project) -> None:
-    registry = SkillRegistry(code_skills(project))
+    registry = SkillRegistry(code_skills(project, SqliteIndex(project)))
     messages = [
         {"role": "system", "content": TOOLS_SYSTEM_PROMPT},
         {"role": "user", "content": "Read notes.txt and tell me the release date."},

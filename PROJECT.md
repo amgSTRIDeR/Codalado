@@ -41,10 +41,12 @@ External models never get direct shell or filesystem access.
   the skill registry with strict argument schemas and approval of mutating skills in `codalado.skills`, the
   command runner without shell or secrets in `codalado.runner`, the Python language pack and monorepo project
   roots in `codalado.languages`; no skills are registered or wired into the chat yet), the lexical part of the
-  code index (`docs/specs/04-code-index.md`: file selection through `git ls-files` in `codalado.git`, tree-sitter
-  chunking of Python and line windows in `codalado.chunking`, BM25 in `codalado.bm25`, storage in
-  `.codalado/index/` in `codalado.index`; `codalado index build|status` and `codalado search --lexical`;
-  embeddings, incremental updates and hybrid search are not implemented yet), code explanation and tool
+  code index (`docs/specs/04-code-index.md`, `docs/specs/06-hybrid-rag.md`: file selection through
+  `git ls-files` in `codalado.git`, tree-sitter chunking of Python, Markdown by headings and line windows
+  with contextual headers in `codalado.chunking`, incremental indexing by file SHA-256 in `codalado.index`
+  behind `IndexStorePort`/`RetrieverPort` (`codalado.retrieval_base`), SQLite FTS5 storage and search
+  with metadata filters in `codalado.sqlite_index`; `codalado index build|status` and
+  `codalado search --lexical`; embeddings, hybrid search and grounded answers are not implemented yet), code explanation and tool
   calling (`docs/specs/05-code-explanation.md`: retries of transient errors, connect/read timeouts, `num_predict`
   and a request log in the adapters (`codalado.llm_base.call_with_retries`, `--verbose`); validated structured
   outputs with bounded corrections in `codalado.structured`; read-only `read_file`/`search_code` in
@@ -160,11 +162,11 @@ User/CLI → Orchestrator → Task Router ─┬─ Skill Engine (deterministic 
 | Usage Tracker | Pre-request token/cost estimation, actual usage after the request |
 
 Current layout: flat modules in `src/codalado/` (`cli.py`, `config.py`, `session.py`, `ollama.py`, `llm.py`, `llm_base.py`, `router.py`, `security.py`, `usage.py`, `gateway.py`, `prompt_processor.py`, `skills.py`, `workspace.py`, `languages.py`, `runner.py`, `git.py`, `chunking.py`, `bm25.py`, `index.py`, `events.py`, `structured.py`, `code_skills.py`, `tool_loop.py`,
-`explain.py`, `retrieval_base.py`), tests in `tests/`, CLI entry point
+`explain.py`, `retrieval_base.py`, `sqlite_index.py`), tests in `tests/`, CLI entry point
 `codalado` declared in `pyproject.toml`. Splitting into `src/codalado/<module>/` packages is still only a suggestion.
 
 Layers ([ADR 0001](docs/adr/0001-architecture-and-ai-boundary.md)), enforced by import-linter (`make arch`):
-composition root (`__main__`, `cli`, `config`) → adapters (`git` → `ollama | llm | runner`) → domain
+composition root (`__main__`, `cli`, `config`) → adapters (`git` → `ollama | llm | runner | sqlite_index`) → domain
 (`explain` → `tool_loop | code_skills` → `gateway | index` →
 `router | session | usage | prompt_processor | skills | chunking | bm25 | structured` →
 `workspace | languages` → `security | events`) → ports (`llm_base | retrieval_base`;
