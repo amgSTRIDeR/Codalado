@@ -125,11 +125,14 @@ If documents disagree, the order of precedence is: the owner's decision in chat 
 - **Code processing:** `tree-sitter` with per-language grammars, through language packs (Python in the MVP;
   C# and JS/TS if time allows, otherwise v0.2; Rust later). See `MVP_PLAN.md` §8.
 - **Code index:** syntax-tree chunking via language packs (line windows for other files), embeddings via Ollama `/api/embed` (model candidates: `nomic-embed-text`, `all-minilm`),
-  NumPy for vector search, pure-Python BM25; stored as files in `.codalado/index/` (never committed).
+  a single SQLite file `.codalado/index/index.db` (never committed; stdlib `sqlite3`, no database server): FTS5 `bm25()`
+  for the lexical channel, vectors in BLOBs with cosine similarity inside the SQL query (owner's decision 16.12.2026,
+  homework 6; replaces `chunks.jsonl` and the planned `vectors.npy`). Day 13 steps: `MVP_PLAN.md` §3.
 - **MCP:** official Python SDK `mcp`, client only, stdio transport only.
 - **Tools:** Git, Ruff, pytest, Gitleaks, GitHub Actions (CI); Docker isolation is optional and not in the MVP.
-- Architecture: a **modular monolith**. The MVP has **no** web server, database (including vector databases),
-  RAG beyond the local repository index, multi-agent setup or agent frameworks.
+- Architecture: a **modular monolith**. The MVP has **no** web server, database server or vector database
+  (SQLite is used only as the code index file), RAG beyond the local repository index (documentation RAG is a
+  future idea, `PROJECT_PLAN.md` §8), multi-agent setup or agent frameworks.
 
 Add new dependencies only when genuinely needed, via `uv add`, with a short justification.
 
@@ -343,7 +346,7 @@ chat messages and files read by built-in tools are not compressed.
 
 ## 12. How agents should work on tasks
 
-1. Check `MVP_PLAN.md`: is the task within MVP scope? If not (persistent history, SQLite, IDE, vector DBs, remote/HTTP MCP, arbitrary shell,
+1. Check `MVP_PLAN.md`: is the task within MVP scope? If not (persistent history, SQLite beyond the code index, IDE, vector DBs, remote/HTTP MCP, arbitrary shell,
    auto-commits, etc.), do not implement it — propose deferring it.
 2. Follow the plan's order: working end-to-end functionality first, interface polish second.
 3. Write typed code (type hints, Pydantic models for external data and model responses), with clear errors and
