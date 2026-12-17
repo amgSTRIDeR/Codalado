@@ -47,8 +47,9 @@ External models never get direct shell or filesystem access.
   behind `IndexStorePort`/`RetrieverPort` (`codalado.retrieval_base`), SQLite FTS5 and vector storage
   and search with metadata filters in `codalado.sqlite_index`, Ollama embeddings (`OllamaEmbedder`,
   `models.embedding`) and RRF hybrid search with a lexical fallback in `codalado.hybrid`;
-  `codalado index build|status` and `codalado search [--lexical]`; grounded answers with citations are
-  not implemented yet; the embedding path is tested offline only so far), code explanation and tool
+  `codalado index build|status` and `codalado search [--lexical]`; grounded answers with code-verified
+  citations and abstention in `codalado.grounded` and `codalado answer`; the embedding and answer paths
+  are tested offline only so far), code explanation and tool
   calling (`docs/specs/05-code-explanation.md`: retries of transient errors, connect/read timeouts, `num_predict`
   and a request log in the adapters (`codalado.llm_base.call_with_retries`, `--verbose`); validated structured
   outputs with bounded corrections in `codalado.structured`; read-only `read_file`/`search_code` in
@@ -56,6 +57,13 @@ External models never get direct shell or filesystem access.
   with `CodeExplanation` in `codalado.explain`; local chat answers stream and may call the read-only tools inside a
   git repository) and offline test fixtures. The chat's external path is covered by offline tests with mock clients and was checked
   end to end against a real provider once (07.12.2026, see below).
+- Hybrid RAG check (17.12.2026): `tests/test_ollama_real.py -k embedding` (`nomic-embed-text`) and
+  `tests/test_grounded_real.py` (`qwen3:8b`: verified citations; instructions inside a chunk not followed)
+  passed, single runs. `codalado index build` on this repository embedded 1355 chunks. A manual
+  `codalado answer` with a Russian question retrieved mostly tests (the English-centric embedding model and
+  keyword search do not match Russian wording) and abstained with a long general-knowledge text; that
+  exposed an unbounded abstention, now limited and sent back for correction. Retrieval quality is not
+  measured yet (day 13.5).
 - Code explanation and chat tools check (09.12.2026): `tests/test_explain_real.py` and `tests/test_ollama_real.py`
   passed on `qwen3:8b`; manual runs of `codalado explain` and of the chat ("read this file") called `read_file`
   and gave a valid answer on the first attempt. Single runs, reliability not measured.
@@ -164,12 +172,12 @@ User/CLI → Orchestrator → Task Router ─┬─ Skill Engine (deterministic 
 | Usage Tracker | Pre-request token/cost estimation, actual usage after the request |
 
 Current layout: flat modules in `src/codalado/` (`cli.py`, `config.py`, `session.py`, `ollama.py`, `llm.py`, `llm_base.py`, `router.py`, `security.py`, `usage.py`, `gateway.py`, `prompt_processor.py`, `skills.py`, `workspace.py`, `languages.py`, `runner.py`, `git.py`, `chunking.py`, `bm25.py`, `index.py`, `events.py`, `structured.py`, `code_skills.py`, `tool_loop.py`,
-`explain.py`, `retrieval_base.py`, `sqlite_index.py`, `hybrid.py`), tests in `tests/`, CLI entry point
+`explain.py`, `retrieval_base.py`, `sqlite_index.py`, `hybrid.py`, `grounded.py`), tests in `tests/`, CLI entry point
 `codalado` declared in `pyproject.toml`. Splitting into `src/codalado/<module>/` packages is still only a suggestion.
 
 Layers ([ADR 0001](docs/adr/0001-architecture-and-ai-boundary.md)), enforced by import-linter (`make arch`):
 composition root (`__main__`, `cli`, `config`) → adapters (`git` → `ollama | llm | runner | sqlite_index`) → domain
-(`explain` → `tool_loop | code_skills` → `gateway | index` →
+(`explain` → `tool_loop | code_skills` → `gateway | index | grounded` →
 `router | session | usage | prompt_processor | skills | chunking | bm25 | structured | hybrid` →
 `workspace | languages` → `security | events`) → ports (`llm_base | retrieval_base`;
 [ADR 0002](docs/adr/0002-sqlite-code-index.md): the search index is reached only through `RetrieverPort`,
@@ -181,7 +189,7 @@ imports LLM SDKs, `httpx`, Typer, Rich or YAML. **Add every new module to a laye
 
 ```bash
 codalado doctor | chat | ask "..." | explain <file>
-codalado index build | index status | search "..." [--lexical]
+codalado index build | index status | search "..." [--lexical] | answer "..."
 codalado mcp list
 codalado git status | git diff | git commit-message
 codalado lint | test

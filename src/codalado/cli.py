@@ -1,5 +1,6 @@
 """Command-line interface: ``codalado <command>``."""
 
+import json
 import logging
 import os
 import sys
@@ -24,11 +25,12 @@ from codalado.config import Config, ConfigError, LoadedConfig, LocalModelConfig,
 from codalado.events import Delta, Done, Retry, ToolResult, ToolStart
 from codalado.explain import CodeExplanation, ExplainError, explain_file
 from codalado.gateway import Choice, ExternalRequest, Gateway, Preview
+from codalado.grounded import GroundedResult, answer_from_chunks
 from codalado.hybrid import HybridRetriever
 from codalado.index import build_index, index_status
 from codalado.llm_base import ChatClient, ChatReply, LLMError
 from codalado.prompt_processor import make_optimizer, make_translator
-from codalado.retrieval_base import RetrievalError, SearchQuery
+from codalado.retrieval_base import RetrievalError, SearchFilters, SearchQuery
 from codalado.router import (
     Executor,
     ExternalTier,
@@ -775,3 +777,105 @@ def search(
         console.print(line)
         first = next((text for text in hit.content.splitlines() if text.strip()), "")
         console.print(Text(f"    {first.strip()}"), overflow="ellipsis", no_wrap=True)
+
+
+def _print_grounded(result: GroundedResult) -> None:
+    answer = result.answer
+    # The answer and quotes are model output over project text: literal, never markup.
+    if answer.insufficient_evidence:
+        console.print(
+            Text("Insufficient evidence: the retrieved code does not answer this.", style="yellow")
+        )
+        console.print(Text(f"Model's note: {answer.answer}", style="dim"))
+    else:
+        console.print(Panel(Text(answer.answer), title="Answer", title_align="left"))
+    sent = {chunk.chunk_id: chunk for chunk in result.chunks}
+    for number, citation in enumerate(answer.citations, start=1):
+        meta = sent[citation.chunk_id].metadata
+        line = Text(f"[{number}] ", style="bold")
+        line.append(f"{meta.path}:{meta.start_line}-{meta.end_line}", style="bold")
+        line.append(f"  {meta.symbol or meta.kind}  ({citation.chunk_id})")
+        console.print(line)
+        console.print(Text(f"    “{' '.join(citation.quote.split())}”", style="dim"))
+    console.print(Text(f"Searched {len(result.chunks)} chunks.", style="dim"))
+
+
+def _grounded_json(result: GroundedResult) -> str:
+    cited = {citation.chunk_id for citation in result.answer.citations}
+    sources = [
+        {
+            "chunk_id": chunk.chunk_id,
+            "path": chunk.metadata.path,
+            "start_line": chunk.metadata.start_line,
+            "end_line": chunk.metadata.end_line,
+            "symbol": chunk.metadata.symbol,
+        }
+        for chunk in result.chunks
+        if chunk.chunk_id in cited
+    ]
+    return json.dumps({**result.answer.model_dump(), "sources": sources}, ensure_ascii=False)
+
+
+@app.command()
+def answer(
+    ctx: typer.Context,
+    question: Annotated[str, typer.Argument(help="Question about the project's code.")],
+    k: Annotated[int, typer.Option("-k", min=1, max=20, help="Chunks to retrieve.")] = 5,
+    path: Annotated[
+        str | None, typer.Option("--path", help="Only code under this directory or file.")
+    ] = None,
+    lexical: Annotated[
+        bool, typer.Option("--lexical", help="Keyword search only, no embedding model.")
+    ] = False,
+    as_json: Annotated[bool, typer.Option("--json", help="Print the answer as JSON.")] = False,
+) -> None:
+    """Answer a question from the project's code index, with citations checked by Codalado."""
+    if not question.strip():
+        raise typer.BadParameter("question must not be empty", param_hint="QUESTION")
+    try:
+        filters = SearchFilters(path_prefix=path)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc), param_hint="--path") from exc
+    config = _load_config_or_exit(ctx).config
+    workspace = _workspace_or_exit()
+    embedder = None if lexical else _embedder(config)
+    try:
+        outcome = HybridRetriever(SqliteIndex(workspace), embedder).search_with_mode(
+            SearchQuery(question, top_k=k, filters=filters)
+        )
+    except RetrievalError as exc:
+        err_console.print(f"[red]Error:[/red] {escape(str(exc))}")
+        raise typer.Exit(code=1) from exc
+    if outcome.notice is not None:
+        err_console.print(Text(outcome.notice, style="yellow"))
+
+    local = config.models.local
+    client = _local_client(local)
+    result: GroundedResult | None = None
+    try:
+        with err_console.status(f"Answering with {escape(local.model)}...") as status:
+            for event in answer_from_chunks(
+                client, question, outcome.chunks, language=config.output.language
+            ):
+                if isinstance(event, Retry):
+                    err_console.print(
+                        Text(f"Answer rejected (attempt {event.attempt}), asking the model to "
+                             f"fix it:\n{event.reason}", style="yellow")
+                    )
+                elif isinstance(event, Delta):
+                    status.update("Writing the answer...")
+                elif isinstance(event, Done):
+                    result = event.result
+    except KeyboardInterrupt:
+        err_console.print("[yellow]Request cancelled.[/yellow]")
+        raise typer.Exit(code=1) from None
+    except LLMError as exc:
+        err_console.print(Text(f"Local model error: {exc}", style="red"))
+        raise typer.Exit(code=1) from exc
+
+    if result is None:  # pragma: no cover - answer_from_chunks always ends with Done
+        raise typer.Exit(code=1)
+    if as_json:
+        console.print_json(_grounded_json(result))
+    else:
+        _print_grounded(result)

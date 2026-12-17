@@ -72,7 +72,7 @@ layers = [
     "ollama | llm | runner | sqlite_index",
     "explain",
     "tool_loop | code_skills",
-    "gateway | index",
+    "gateway | index | grounded",
     "router | session | usage | prompt_processor | skills | chunking | bm25 | structured | hybrid",
     "workspace | languages",
     # Pure secret and path rules, shared by the whole domain and the adapters;
@@ -107,6 +107,7 @@ source_modules = [
     "codalado.llm_base",
     "codalado.retrieval_base",
     "codalado.hybrid",
+    "codalado.grounded",
 ]
 forbidden_modules = [
     "codalado.cli",

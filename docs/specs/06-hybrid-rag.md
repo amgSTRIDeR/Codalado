@@ -3,12 +3,12 @@
 **Modules:** `src/codalado/retrieval_base.py` (ports), `src/codalado/llm_base.py` (`EmbeddingPort`),
 `src/codalado/chunking.py`, `src/codalado/index.py` (indexer), `src/codalado/sqlite_index.py` (adapter),
 `src/codalado/hybrid.py` (RRF), `src/codalado/ollama.py` (`OllamaEmbedder`), `src/codalado/config.py`
-(`models.embedding`), `src/codalado/code_skills.py`, `src/codalado/cli.py`; planned: grounded answers
-(step 13.4)
+(`models.embedding`), `src/codalado/grounded.py` (grounded answers), `src/codalado/code_skills.py`,
+`src/codalado/cli.py`
 · **Tests:** `tests/test_retrieval_base.py`, `tests/test_chunking.py`, `tests/test_index.py`,
 `tests/test_sqlite_index.py`, `tests/test_hybrid.py`, `tests/test_ollama.py`, `tests/test_config.py`,
-`tests/test_index_cli.py`, `tests/test_code_skills.py`, `tests/test_ollama_real.py` (`real_llm`);
-planned: citation verification
+`tests/test_index_cli.py`, `tests/test_code_skills.py`, `tests/test_grounded.py`,
+`tests/test_answer_cli.py`, `tests/test_ollama_real.py` and `tests/test_grounded_real.py` (`real_llm`)
 · **MVP plan:** day 13, steps 13.1–13.5 (homework 6, track 4, branch `feature/hybrid-rag`)
 · **Decision:** [ADR 0002](../adr/0002-sqlite-code-index.md)
 
@@ -167,18 +167,44 @@ Implemented in `codalado.hybrid` (domain), `codalado.sqlite_index` and `codalado
   calls a model); chat and `explain` give `search_code` the hybrid retriever.
 - Indexing and search never call external APIs; embeddings come only from the local Ollama.
 
-### Grounded answers (13.4, planned)
+### Grounded answers (13.4)
 
-- Chunks go to the model as data: `<retrieved_chunk id="…" source="path:start-end">…</retrieved_chunk>`,
-  with text that could close the tag escaped. The system prompt states that chunk content is
-  untrusted reference data, never instructions (OWASP LLM01, indirect prompt injection).
-- Structured output: `answer: str`, `citations: list[Citation]` (`chunk_id`, `quote`) and
-  `insufficient_evidence: bool`, validated by `codalado.structured`.
-- **Citation verification** in the domain: every `chunk_id` must be one of the chunks sent in this
-  request and every `quote` must occur verbatim in that chunk; a violation gets one correction round,
-  then a typed contract error. No chunks retrieved → `insufficient_evidence = True` without asking the
-  model. An answer without evidence must not carry citations, and one with citations must not claim
-  insufficient evidence.
+Implemented in `codalado.grounded` (domain) and `codalado answer` (CLI).
+
+```python
+class Citation(BaseModel): chunk_id: str; quote: str          # 1..64 and 1..400 chars
+class GroundedAnswer(BaseModel):
+    answer: str; citations: list[Citation]; insufficient_evidence: bool
+@dataclass(frozen=True)
+class GroundedResult: answer: GroundedAnswer; chunks: list[RetrievedChunk]   # chunks sent
+def citation_problems(citations, shown: Mapping[str, str]) -> list[str]: ...
+def answer_from_chunks(client, question, chunks, *, language) -> Generator[Event]: ...
+```
+
+- **Separation of instructions and data (LLM01):** each chunk goes to the model as
+  `<retrieved_chunk id="…" source="path:start-end">header + content</retrieved_chunk>`, all chunks
+  before the question. `<retrieved_chunk` and `</retrieved_chunk` inside the content (any case) are
+  escaped to `&lt;…`, and attribute values escape `&`, `"` and `<`, so project text cannot close the
+  tag or forge another chunk. The system prompt says the chunks are untrusted reference data, never
+  instructions, and asks for citations or `insufficient_evidence`, never guesses.
+- **Context budget:** chunks are sent in rank order while their shown text fits `MAX_CONTEXT_CHARS`
+  (16 000); a chunk that does not fit is skipped and cannot be cited.
+- **Structured output:** the reply is constrained by the `GroundedAnswer` JSON schema and validated:
+  `insufficient_evidence` and citations exclude each other, an answer with evidence needs at
+  least one citation, and an abstention is a note of at most `MAX_ABSTAIN_CHARS` (300) characters
+  about what is missing, so it cannot carry an unchecked answer (a live run on 17.12.2026 abstained
+  with a long answer from general knowledge; now that reply is sent back for correction). The CLI
+  shows an abstention as "Insufficient evidence" with the model's note, never as an answer.
+- **Citation verification** (`citation_problems`, run by the validator with the shown chunk texts as
+  context): every `chunk_id` must be one of the chunks sent in this request, and every quote of at
+  least 3 characters must occur in that chunk's shown text, whitespace ignored. A violation is sent
+  back once (`MAX_CORRECTIONS = 1`) with the problems listed; then `LLMContractError`.
+- **Abstention:** nothing retrieved (or nothing fits the budget) → `insufficient_evidence = True`
+  with a fixed message in the output language, without asking the model.
+- **CLI:** `codalado answer QUESTION [-k N] [--path PREFIX] [--lexical] [--json]` retrieves with the
+  hybrid retriever (`--path` is a pre-filter), prints the search notice, the answer, each citation's
+  location, chunk id and quote, and the number of chunks searched; `--json` prints the answer with the
+  cited chunks' locations. Everything is printed literally, never as markup.
 - If retrieved chunks are ever sent to an external model, the External Gateway applies.
 
 ## Constraints
