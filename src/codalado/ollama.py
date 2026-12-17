@@ -13,6 +13,7 @@ The ``ollama`` client is built on httpx, so tests mock it with respx
 """
 
 import logging
+import math
 import os
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -41,6 +42,9 @@ DEFAULT_CHAT_TIMEOUT_S = 120.0
 # A daemon that does not accept the connection within this time is not coming.
 CONNECT_TIMEOUT_S = 5.0
 DEFAULT_MAX_OUTPUT_TOKENS = 4096
+# Embedding a batch of code chunks, including a cold load of the embedding model.
+DEFAULT_EMBED_TIMEOUT_S = 60.0
+DEFAULT_EMBED_BATCH_SIZE = 32
 
 # Overload and server-side failures may pass; any other status will not.
 TRANSIENT_STATUSES = frozenset({429, 500, 502, 503, 504})
@@ -293,3 +297,71 @@ class OllamaClient:
             response_schema=response_schema,
             max_output_tokens=self.max_output_tokens,
         )
+
+
+class OllamaEmbedder:
+    """``EmbeddingPort`` for a local Ollama embedding model (``/api/embed``).
+
+    Some models encode documents and queries differently and expect a task prefix
+    (``nomic-embed-text``: ``search_document: `` / ``search_query: ``). Texts longer than
+    the model's context are truncated by Ollama. Responses are checked: one finite
+    vector per text, all of the same length.
+    """
+
+    def __init__(
+        self,
+        model: str,
+        timeout: float = DEFAULT_EMBED_TIMEOUT_S,
+        batch_size: int = DEFAULT_EMBED_BATCH_SIZE,
+        document_prefix: str = "",
+        query_prefix: str = "",
+    ) -> None:
+        self.model = model
+        self.timeout = timeout
+        self.batch_size = batch_size
+        self.document_prefix = document_prefix
+        self.query_prefix = query_prefix
+
+    def embed_documents(self, texts: Sequence[str]) -> list[list[float]]:
+        vectors: list[list[float]] = []
+        for start in range(0, len(texts), self.batch_size):
+            batch = texts[start : start + self.batch_size]
+            vectors.extend(self._embed([self.document_prefix + text for text in batch]))
+        if vectors and len({len(vector) for vector in vectors}) != 1:
+            raise OllamaError("malformed embedding response: vectors of different lengths")
+        return vectors
+
+    def embed_query(self, text: str) -> list[float]:
+        return self._embed([self.query_prefix + text])[0]
+
+    def _embed(self, inputs: list[str]) -> list[list[float]]:
+        started = time.monotonic()
+        response, attempts = _with_retries(
+            self.model, lambda: _embed_once(self.timeout, self.model, inputs)
+        )
+        vectors = [[float(value) for value in vector] for vector in response.embeddings]
+        _check_embeddings(len(inputs), vectors)
+        logger.info(
+            "embed_request model=%s texts=%d latency_ms=%d attempts=%d",
+            self.model,
+            len(inputs),
+            (time.monotonic() - started) * 1000,
+            attempts,
+        )
+        return vectors
+
+
+def _embed_once(timeout: float, model: str, inputs: list[str]) -> Any:
+    with _raw_client(timeout) as client:
+        return client.embed(model=model, input=inputs, truncate=True)
+
+
+def _check_embeddings(expected: int, vectors: list[list[float]]) -> None:
+    if len(vectors) != expected:
+        raise OllamaError(
+            f"malformed embedding response: {len(vectors)} vectors for {expected} texts"
+        )
+    if any(not vector for vector in vectors) or len({len(vector) for vector in vectors}) > 1:
+        raise OllamaError("malformed embedding response: empty or unequal vectors")
+    if not all(math.isfinite(value) for vector in vectors for value in vector):
+        raise OllamaError("malformed embedding response: non-finite values")

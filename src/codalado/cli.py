@@ -24,6 +24,7 @@ from codalado.config import Config, ConfigError, LoadedConfig, LocalModelConfig,
 from codalado.events import Delta, Done, Retry, ToolResult, ToolStart
 from codalado.explain import CodeExplanation, ExplainError, explain_file
 from codalado.gateway import Choice, ExternalRequest, Gateway, Preview
+from codalado.hybrid import HybridRetriever
 from codalado.index import build_index, index_status
 from codalado.llm_base import ChatClient, ChatReply, LLMError
 from codalado.prompt_processor import make_optimizer, make_translator
@@ -103,6 +104,24 @@ def _local_client(local: LocalModelConfig) -> ollama.OllamaClient:
         think=local.think,
         max_output_tokens=local.max_output_tokens,
     )
+
+
+def _embedder(config: Config) -> ollama.OllamaEmbedder | None:
+    """The configured local embedding model; ``None`` when semantic search is off."""
+    embedding = config.models.embedding
+    if embedding is None:
+        return None
+    return ollama.OllamaEmbedder(
+        embedding.model,
+        timeout=embedding.timeout_s,
+        batch_size=embedding.batch_size,
+        document_prefix=embedding.document_prefix,
+        query_prefix=embedding.query_prefix,
+    )
+
+
+def _retriever(workspace: Path, config: Config) -> HybridRetriever:
+    return HybridRetriever(SqliteIndex(workspace), _embedder(config))
 
 
 def _load_config_or_exit(ctx: typer.Context) -> LoadedConfig:
@@ -339,7 +358,7 @@ def chat(ctx: typer.Context) -> None:
     # Read-only project tools need a workspace; outside a git repository the chat has none.
     workspace = _optional_workspace()
     registry = SkillRegistry(
-        code_skills(workspace, SqliteIndex(workspace)) if workspace is not None else []
+        code_skills(workspace, _retriever(workspace, config)) if workspace is not None else []
     )
     tool_rounds = DEFAULT_MAX_TOOL_ROUNDS if workspace is not None else 0
     decide = make_local_decide(client)
@@ -586,7 +605,7 @@ def explain(
     workspace = _workspace_or_exit()
     path = _workspace_path(workspace, file)
     client = _local_client(local)
-    registry = SkillRegistry(code_skills(workspace, SqliteIndex(workspace)))
+    registry = SkillRegistry(code_skills(workspace, _retriever(workspace, config)))
 
     explanation: CodeExplanation | None = None
     received = 0
@@ -652,13 +671,21 @@ def _files_or_exit(workspace: Path) -> list[str]:
 
 
 @index_app.command("build")
-def index_build() -> None:
-    """Index the repository's files for code search (no model, no network)."""
+def index_build(ctx: typer.Context) -> None:
+    """Index the repository's files for code search (local embedding model only, no network)."""
+    config = _load_config_or_exit(ctx).config
     workspace = _workspace_or_exit()
     files = _files_or_exit(workspace)
     now = datetime.now(UTC).isoformat(timespec="seconds")
+    embedder = _embedder(config)
     try:
-        stats = build_index(workspace, files, SqliteIndex(workspace), now=now)
+        if embedder is None:
+            stats = build_index(workspace, files, SqliteIndex(workspace), now=now)
+        else:
+            with err_console.status(f"Indexing with {escape(embedder.model)}..."):
+                stats = build_index(
+                    workspace, files, SqliteIndex(workspace), now=now, embedder=embedder
+                )
     except RetrievalError as exc:
         err_console.print(f"[red]Error:[/red] {escape(str(exc))}")
         raise typer.Exit(code=1) from exc
@@ -668,6 +695,16 @@ def index_build() -> None:
             f"updated {stats.updated}, removed {stats.removed}, unchanged {stats.unchanged})."
         )
     )
+    if embedder is not None and stats.embedding_notice is None:
+        console.print(Text(f"Embedded {stats.embedded} chunks with {embedder.model}."))
+    if stats.embedding_notice is not None:
+        err_console.print(
+            Text(
+                f"Semantic vectors were not built ({stats.embedding_notice}); "
+                "keyword search still works.",
+                style="yellow",
+            )
+        )
     if stats.skipped:
         reasons = ", ".join(f"{reason}: {count}" for reason, count in sorted(stats.skipped.items()))
         console.print(Text(f"Skipped {reasons}."))
@@ -687,6 +724,8 @@ def index_status_command() -> None:
         err_console.print("No code index yet: run `codalado index build`.", markup=False)
         raise typer.Exit(code=1)
     console.print(Text(f"{status.files} files, {status.chunks} chunks, built {status.built_at}."))
+    vectors = status.embedding_model or "none (keyword search only)"
+    console.print(Text(f"Vectors: {vectors}"))
     groups = (("Changed", status.changed), ("New", status.new), ("Missing", status.missing))
     for label, paths in groups:
         if paths:
@@ -697,23 +736,34 @@ def index_status_command() -> None:
 
 @app.command()
 def search(
+    ctx: typer.Context,
     query: Annotated[str, typer.Argument(help="What to look for, in words or identifiers.")],
     lexical: Annotated[
         bool, typer.Option("--lexical", help="Keyword search only (BM25), no model.")
     ] = False,
     k: Annotated[int, typer.Option("-k", min=1, max=50, help="Number of results.")] = 5,
 ) -> None:
-    """Search the local code index."""
+    """Search the local code index: keywords and meaning (local embedding model), fused."""
+    embedder = None
     if not lexical:
-        err_console.print(
-            "Vector search is not available yet; using lexical search.", markup=False
-        )
+        embedder = _embedder(_load_config_or_exit(ctx).config)
+        if embedder is None:
+            err_console.print(
+                "Semantic search is disabled in the config (models.embedding: null); "
+                "using keyword search only.",
+                markup=False,
+            )
     workspace = _workspace_or_exit()
     try:
-        hits = SqliteIndex(workspace).search(SearchQuery(query, top_k=k))
+        outcome = HybridRetriever(SqliteIndex(workspace), embedder).search_with_mode(
+            SearchQuery(query, top_k=k)
+        )
     except (RetrievalError, ValueError) as exc:
         err_console.print(f"[red]Error:[/red] {escape(str(exc))}")
         raise typer.Exit(code=1) from exc
+    if outcome.notice is not None:
+        err_console.print(Text(outcome.notice, style="yellow"))
+    hits = outcome.chunks
     if not hits:
         console.print("No matches.", markup=False)
         return
@@ -721,7 +771,7 @@ def search(
         meta = hit.metadata
         # Paths, symbols and code come from the project: untrusted, never markup.
         line = Text(f"{meta.path}:{meta.start_line}-{meta.end_line}", style="bold")
-        line.append(f"  {meta.symbol or meta.kind}  ({hit.score:.2f})")
+        line.append(f"  {meta.symbol or meta.kind}  ({hit.score:.4f})")
         console.print(line)
         first = next((text for text in hit.content.splitlines() if text.strip()), "")
         console.print(Text(f"    {first.strip()}"), overflow="ellipsis", no_wrap=True)

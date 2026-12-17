@@ -25,12 +25,18 @@ from pydantic import (
 )
 
 from codalado.llm import DEFAULT_TIMEOUT_S as DEFAULT_EXTERNAL_TIMEOUT_S
-from codalado.ollama import DEFAULT_CHAT_TIMEOUT_S
+from codalado.ollama import (
+    DEFAULT_CHAT_TIMEOUT_S,
+    DEFAULT_EMBED_BATCH_SIZE,
+    DEFAULT_EMBED_TIMEOUT_S,
+)
 from codalado.ollama import DEFAULT_MAX_OUTPUT_TOKENS as DEFAULT_LOCAL_MAX_OUTPUT_TOKENS
 from codalado.router import DEFAULT_TIER, ExternalTier
 
 DEFAULT_CONFIG_PATH = Path("config.yaml")
 DEFAULT_LOCAL_MODEL = "qwen3:8b"
+DEFAULT_EMBEDDING_MODEL = "nomic-embed-text"
+MAX_EMBED_BATCH_SIZE = 256
 # Thinking models count reasoning against this limit: on 07.12.2026 claude-haiku-5-5
 # spent 1539 of 2048 tokens on reasoning and cut or emptied the answer.
 DEFAULT_MAX_OUTPUT_TOKENS = 8192
@@ -53,6 +59,21 @@ class LocalModelConfig(_Strict):
     timeout_s: PositiveFloat = DEFAULT_CHAT_TIMEOUT_S
     # Sent as Ollama's num_predict; without it a looping model generates until the timeout.
     max_output_tokens: PositiveInt = DEFAULT_LOCAL_MAX_OUTPUT_TOKENS
+
+
+class EmbeddingConfig(_Strict):
+    """The local Ollama model that embeds code chunks for semantic search.
+
+    Changing the model makes the next ``codalado index build`` re-embed every file.
+    The prefixes are the model's task instructions (``nomic-embed-text`` needs them;
+    for a model without them, such as ``bge-m3``, set both to an empty string).
+    """
+
+    model: ModelName = DEFAULT_EMBEDDING_MODEL
+    document_prefix: str = "search_document: "
+    query_prefix: str = "search_query: "
+    batch_size: Annotated[int, Field(ge=1, le=MAX_EMBED_BATCH_SIZE)] = DEFAULT_EMBED_BATCH_SIZE
+    timeout_s: PositiveFloat = DEFAULT_EMBED_TIMEOUT_S
 
 
 class ExternalModelsConfig(_Strict):
@@ -99,6 +120,8 @@ class OutputConfig(_Strict):
 
 class ModelsConfig(_Strict):
     local: LocalModelConfig = LocalModelConfig()
+    # None: semantic search is off, the code index is lexical only.
+    embedding: EmbeddingConfig | None = EmbeddingConfig()
     external: ExternalModelsConfig | None = None  # None: the external path is disabled
 
 

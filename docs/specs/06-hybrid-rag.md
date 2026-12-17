@@ -2,11 +2,13 @@
 
 **Modules:** `src/codalado/retrieval_base.py` (ports), `src/codalado/llm_base.py` (`EmbeddingPort`),
 `src/codalado/chunking.py`, `src/codalado/index.py` (indexer), `src/codalado/sqlite_index.py` (adapter),
-`src/codalado/code_skills.py`, `src/codalado/cli.py`; planned: Ollama embeddings, RRF, grounded answers
-(steps 13.3–13.4)
+`src/codalado/hybrid.py` (RRF), `src/codalado/ollama.py` (`OllamaEmbedder`), `src/codalado/config.py`
+(`models.embedding`), `src/codalado/code_skills.py`, `src/codalado/cli.py`; planned: grounded answers
+(step 13.4)
 · **Tests:** `tests/test_retrieval_base.py`, `tests/test_chunking.py`, `tests/test_index.py`,
-`tests/test_sqlite_index.py`, `tests/test_index_cli.py`, `tests/test_code_skills.py`; planned: RRF,
-dense pre-filtering, citation verification
+`tests/test_sqlite_index.py`, `tests/test_hybrid.py`, `tests/test_ollama.py`, `tests/test_config.py`,
+`tests/test_index_cli.py`, `tests/test_code_skills.py`, `tests/test_ollama_real.py` (`real_llm`);
+planned: citation verification
 · **MVP plan:** day 13, steps 13.1–13.5 (homework 6, track 4, branch `feature/hybrid-rag`)
 · **Decision:** [ADR 0002](../adr/0002-sqlite-code-index.md)
 
@@ -122,7 +124,9 @@ Implemented in `codalado.index` (domain) and `codalado.sqlite_index` (adapter).
   damaged file or another schema version → `RetrievalError` asking to rebuild; a build replaces such
   a file (the index is a cache).
 
-### Hybrid search (13.3; lexical channel done in 13.2)
+### Hybrid search (13.3)
+
+Implemented in `codalado.hybrid` (domain), `codalado.sqlite_index` and `codalado.ollama` (adapters).
 
 - **Lexical channel:** SQLite FTS5 with `bm25()`, implemented in `SqliteIndex.search`; the score is
   `-bm25()`, so higher is better. FTS stores the text already split by
@@ -131,14 +135,36 @@ Implemented in `codalado.index` (domain) and `codalado.sqlite_index` (adapter).
   tokens are joined with `OR`, so `-`, `:`, `"`, `AND`/`OR`/`NOT` and `*` in user input cannot break
   or change the FTS query. A query without words returns nothing. FTS5 treats `_` as part of a word,
   so identifiers match whole as well as by their parts.
-- **Dense channel:** vectors are stored as float32 BLOBs, L2-normalized at write time; similarity is
-  the dot product computed by a function registered with `sqlite3.create_function`, so
-  `WHERE <filters> ORDER BY similarity DESC LIMIT n` runs inside SQLite. Brute force is enough for a
-  pet-project index (thousands of chunks).
-- **Pre-filtering:** both channels put the filters in their `WHERE` clause before `LIMIT`.
-- **RRF:** `score(d) = Σ 1 / (60 + rank_r(d))` over the channels that returned `d`, ranks from 1;
-  each channel contributes its top `n` candidates (`n ≥ top_k`); ties are broken by `chunk_id`.
-- Embedding model unavailable → lexical channel only, and the result says so.
+- **Dense channel:** `SqliteIndex.dense_search(vector, query)` (`HybridIndexPort`). Vectors are stored
+  as float32 BLOBs, L2-normalized at write time (a zero vector stays zero); similarity is the dot
+  product with the normalized query, computed with NumPy by a function registered with
+  `sqlite3.create_function`, so `WHERE <filters> ORDER BY similarity DESC, chunk_id LIMIT n` runs
+  inside SQLite; the score is the cosine similarity. A query vector of another dimension is refused.
+  Brute force is enough for a pet-project index (thousands of chunks).
+- **Pre-filtering:** both channels put the filters in their `WHERE` clause before `LIMIT` (tested: a
+  closer vector of another `source` never displaces a matching one).
+- **RRF:** `reciprocal_rank_fusion(rankings, top_k)`: `score(d) = Σ 1 / (60 + rank_r(d))` over the
+  channels that returned `d`, ranks from 1, the channels' own scores ignored; ties are broken by
+  `chunk_id`, so the order of channels does not matter. Each channel contributes `CANDIDATES` (50)
+  candidates with the query's filters.
+- **Embedding model:** `OllamaEmbedder` (`/api/embed`, `truncate=True`, batches of `batch_size`,
+  retries of transient errors, a log line with model, text count and latency, never text) checks one
+  finite vector per text, all of the same length. `embed_documents` and `embed_query` add the
+  configured task prefixes (`nomic-embed-text`: `search_document: ` / `search_query: `). Config:
+  `models.embedding` (default `nomic-embed-text`; `null` turns semantic search off).
+- **Vectors belong to one model:** the store records `embedding_model`. The indexer embeds the header
+  and text of every new or changed chunk; if the index holds vectors of another model, or none, it
+  re-embeds every file. `apply` with another model (or `None`) drops all stored vectors first. If the
+  model fails during a build, the build still succeeds without vectors and reports why
+  (`BuildStats.embedding_notice`); the next build with a working model embeds everything.
+- **Fallback:** `HybridRetriever(index, embedder)` implements `RetrieverPort`.
+  `search_with_mode(query)` returns the chunks, the mode (`hybrid` or `lexical`) and a notice. Without
+  an embedder it is lexical and silent (`--lexical`, or `models.embedding: null`, which the CLI
+  reports itself); with an index whose vectors are of another model or missing, or a query the model
+  cannot embed, it is lexical and the notice says why and how to fix it.
+- **CLI:** `codalado index build` reports the embedded chunk count or why vectors were not built;
+  `index status` shows the vectors' model; `codalado search` is hybrid unless `--lexical` (which never
+  calls a model); chat and `explain` give `search_code` the hybrid retriever.
 - Indexing and search never call external APIs; embeddings come only from the local Ollama.
 
 ### Grounded answers (13.4, planned)

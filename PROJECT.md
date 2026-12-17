@@ -44,9 +44,11 @@ External models never get direct shell or filesystem access.
   code index (`docs/specs/04-code-index.md`, `docs/specs/06-hybrid-rag.md`: file selection through
   `git ls-files` in `codalado.git`, tree-sitter chunking of Python, Markdown by headings and line windows
   with contextual headers in `codalado.chunking`, incremental indexing by file SHA-256 in `codalado.index`
-  behind `IndexStorePort`/`RetrieverPort` (`codalado.retrieval_base`), SQLite FTS5 storage and search
-  with metadata filters in `codalado.sqlite_index`; `codalado index build|status` and
-  `codalado search --lexical`; embeddings, hybrid search and grounded answers are not implemented yet), code explanation and tool
+  behind `IndexStorePort`/`RetrieverPort` (`codalado.retrieval_base`), SQLite FTS5 and vector storage
+  and search with metadata filters in `codalado.sqlite_index`, Ollama embeddings (`OllamaEmbedder`,
+  `models.embedding`) and RRF hybrid search with a lexical fallback in `codalado.hybrid`;
+  `codalado index build|status` and `codalado search [--lexical]`; grounded answers with citations are
+  not implemented yet; the embedding path is tested offline only so far), code explanation and tool
   calling (`docs/specs/05-code-explanation.md`: retries of transient errors, connect/read timeouts, `num_predict`
   and a request log in the adapters (`codalado.llm_base.call_with_retries`, `--verbose`); validated structured
   outputs with bounded corrections in `codalado.structured`; read-only `read_file`/`search_code` in
@@ -162,13 +164,13 @@ User/CLI → Orchestrator → Task Router ─┬─ Skill Engine (deterministic 
 | Usage Tracker | Pre-request token/cost estimation, actual usage after the request |
 
 Current layout: flat modules in `src/codalado/` (`cli.py`, `config.py`, `session.py`, `ollama.py`, `llm.py`, `llm_base.py`, `router.py`, `security.py`, `usage.py`, `gateway.py`, `prompt_processor.py`, `skills.py`, `workspace.py`, `languages.py`, `runner.py`, `git.py`, `chunking.py`, `bm25.py`, `index.py`, `events.py`, `structured.py`, `code_skills.py`, `tool_loop.py`,
-`explain.py`, `retrieval_base.py`, `sqlite_index.py`), tests in `tests/`, CLI entry point
+`explain.py`, `retrieval_base.py`, `sqlite_index.py`, `hybrid.py`), tests in `tests/`, CLI entry point
 `codalado` declared in `pyproject.toml`. Splitting into `src/codalado/<module>/` packages is still only a suggestion.
 
 Layers ([ADR 0001](docs/adr/0001-architecture-and-ai-boundary.md)), enforced by import-linter (`make arch`):
 composition root (`__main__`, `cli`, `config`) → adapters (`git` → `ollama | llm | runner | sqlite_index`) → domain
 (`explain` → `tool_loop | code_skills` → `gateway | index` →
-`router | session | usage | prompt_processor | skills | chunking | bm25 | structured` →
+`router | session | usage | prompt_processor | skills | chunking | bm25 | structured | hybrid` →
 `workspace | languages` → `security | events`) → ports (`llm_base | retrieval_base`;
 [ADR 0002](docs/adr/0002-sqlite-code-index.md): the search index is reached only through `RetrieverPort`,
 and the domain never imports `sqlite3`). Only `runner` starts processes (`git` goes through it). The domain reaches models only through the ports (`ChatClient`, injected `decide`) and never

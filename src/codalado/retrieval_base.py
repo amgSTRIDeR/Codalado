@@ -160,6 +160,8 @@ class IndexSummary:
     built_at: str
     chunks: int
     documents: Mapping[str, str]  # doc_id -> content_hash
+    # The model that made every stored vector; None when the index holds no vectors.
+    embedding_model: str | None = None
 
 
 class IndexStorePort(Protocol):
@@ -170,10 +172,32 @@ class IndexStorePort(Protocol):
         ...
 
     def apply(
-        self, *, upserts: Sequence[IndexedDocument], deletions: Sequence[str], built_at: str
+        self,
+        *,
+        upserts: Sequence[IndexedDocument],
+        deletions: Sequence[str],
+        built_at: str,
+        embedding_model: str | None = None,
     ) -> None:
         """Replace ``upserts`` and remove ``deletions`` in one transaction: all or nothing.
 
+        ``embedding_model`` made the vectors of ``upserts``; when it differs from the stored
+        one, every stored vector is dropped first, so vectors of two models never mix.
         Raises ``RetrievalError``; the previous index then stays as it was.
         """
+        ...
+
+
+class HybridIndexPort(RetrieverPort, Protocol):
+    """An index with both channels: ``search`` is lexical, ``dense_search`` by vector."""
+
+    def dense_search(self, vector: Sequence[float], query: SearchQuery) -> list[RetrievedChunk]:
+        """Nearest chunks by cosine similarity, filtered before the limit; ``query.text`` unused.
+
+        Raises ``RetrievalError``.
+        """
+        ...
+
+    def embedding_model(self) -> str | None:
+        """The model of the stored vectors; ``None`` without vectors or index."""
         ...

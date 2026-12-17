@@ -189,3 +189,49 @@ def test_example_config_is_valid() -> None:
 
 def test_local_output_tokens_are_limited_by_default() -> None:
     assert load_config().config.models.local.max_output_tokens == 4096
+
+
+def test_embedding_model_defaults_to_nomic_with_its_task_prefixes() -> None:
+    embedding = load_config().config.models.embedding
+
+    assert embedding is not None
+    assert embedding.model == "nomic-embed-text"
+    assert embedding.document_prefix == "search_document: "
+    assert embedding.query_prefix == "search_query: "
+    assert embedding.batch_size == 32
+    assert embedding.timeout_s == 60
+
+
+def test_embedding_can_be_disabled(tmp_path) -> None:
+    (tmp_path / "config.yaml").write_text("models:\n  embedding: null\n")
+
+    assert load_config().config.models.embedding is None
+
+
+def test_another_embedding_model_without_prefixes(tmp_path) -> None:
+    (tmp_path / "config.yaml").write_text(
+        "models:\n  embedding:\n    model: bge-m3\n    document_prefix: ''\n    query_prefix: ''\n"
+    )
+
+    embedding = load_config().config.models.embedding
+
+    assert embedding is not None
+    assert embedding.model == "bge-m3"
+    assert (embedding.document_prefix, embedding.query_prefix) == ("", "")
+
+
+@pytest.mark.parametrize("batch_size", [0, 257])
+def test_embedding_batch_size_is_bounded(tmp_path, batch_size) -> None:
+    (tmp_path / "config.yaml").write_text(
+        f"models:\n  embedding:\n    batch_size: {batch_size}\n"
+    )
+
+    with pytest.raises(ConfigError, match="batch_size"):
+        load_config()
+
+
+def test_example_config_documents_the_embedding_model() -> None:
+    config = load_config(REPO_ROOT / "config.example.yaml").config
+
+    assert config.models.embedding is not None
+    assert config.models.embedding.model == "nomic-embed-text"

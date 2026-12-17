@@ -73,7 +73,7 @@ layers = [
     "explain",
     "tool_loop | code_skills",
     "gateway | index",
-    "router | session | usage | prompt_processor | skills | chunking | bm25 | structured",
+    "router | session | usage | prompt_processor | skills | chunking | bm25 | structured | hybrid",
     "workspace | languages",
     # Pure secret and path rules, shared by the whole domain and the adapters;
     # progress events of model runs.
@@ -106,6 +106,7 @@ source_modules = [
     "codalado.code_skills",
     "codalado.llm_base",
     "codalado.retrieval_base",
+    "codalado.hybrid",
 ]
 forbidden_modules = [
     "codalado.cli",

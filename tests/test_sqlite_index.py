@@ -35,7 +35,9 @@ def send_receipt(email):
 '''
 
 
-def document(path: str, text: str, vector: tuple[float, ...] | None = None) -> IndexedDocument:
+def document(
+    path: str, text: str, vector: tuple[float, ...] | None = None, source: str = "code"
+) -> IndexedDocument:
     chunks = tuple(
         IndexedChunk(
             chunk_id=chunk_id(chunk),
@@ -47,7 +49,7 @@ def document(path: str, text: str, vector: tuple[float, ...] | None = None) -> I
                 kind=chunk.kind,
                 symbol=chunk.symbol,
                 language=chunk_language(chunk.path),
-                source="code",
+                source=source,
                 header=context_header(chunk),
             ),
             vector=vector,
@@ -106,8 +108,8 @@ def test_reindexing_the_same_document_creates_no_duplicates(
 ) -> None:
     pricing = document("shop/pricing.py", PRICING, vector=(1.0, 0.0))
 
-    index.apply(upserts=[pricing], deletions=[], built_at=NOW)
-    index.apply(upserts=[pricing], deletions=[], built_at=LATER)
+    index.apply(upserts=[pricing], deletions=[], built_at=NOW, embedding_model="m")
+    index.apply(upserts=[pricing], deletions=[], built_at=LATER, embedding_model="m")
 
     assert counts(workspace) == {"documents": 1, "chunks": 2, "chunks_fts": 2, "vectors": 2}
     assert index.summary().built_at == LATER  # type: ignore[union-attr]
@@ -134,9 +136,10 @@ def test_deleted_document_leaves_no_chunks_fts_entries_or_vectors(
         ],
         deletions=[],
         built_at=NOW,
+        embedding_model="m",
     )
 
-    index.apply(upserts=[], deletions=["shop/pricing.py"], built_at=LATER)
+    index.apply(upserts=[], deletions=["shop/pricing.py"], built_at=LATER, embedding_model="m")
 
     assert counts(workspace) == {"documents": 1, "chunks": 1, "chunks_fts": 1, "vectors": 1}
     assert dict(index.summary().documents).keys() == {"README.md"}  # type: ignore[union-attr]
@@ -147,7 +150,7 @@ def test_failed_apply_leaves_the_previous_index_intact(
     workspace: Path, index: SqliteIndex
 ) -> None:
     pricing = document("shop/pricing.py", PRICING, vector=(1.0, 0.0))
-    index.apply(upserts=[pricing], deletions=[], built_at=NOW)
+    index.apply(upserts=[pricing], deletions=[], built_at=NOW, embedding_model="m")
     before = counts(workspace)
 
     with pytest.raises(RetrievalError, match="dimension"):
@@ -155,6 +158,7 @@ def test_failed_apply_leaves_the_previous_index_intact(
             upserts=[document("README.md", "# Shop\n", vector=(1.0, 0.0, 0.0))],
             deletions=["shop/pricing.py"],
             built_at=LATER,
+            embedding_model="m",
         )
 
     assert counts(workspace) == before
@@ -308,3 +312,106 @@ def test_any_query_text_never_breaks_the_fts_query(shop: SqliteIndex, text: str)
     hits = shop.search(SearchQuery(text, top_k=5))
 
     assert len(hits) <= 5
+
+
+def test_vectors_without_a_model_name_are_refused(index: SqliteIndex) -> None:
+    with pytest.raises(ValueError, match="embedding_model"):
+        index.apply(
+            upserts=[document("shop/pricing.py", PRICING, vector=(1.0, 0.0))],
+            deletions=[],
+            built_at=NOW,
+        )
+
+
+def test_embedding_model_is_recorded_and_a_new_model_drops_old_vectors(
+    workspace: Path, index: SqliteIndex
+) -> None:
+    assert index.embedding_model() is None
+    index.apply(
+        upserts=[
+            document("shop/pricing.py", PRICING, vector=(1.0, 0.0)),
+            document("README.md", "# Shop\n", vector=(0.0, 1.0)),
+        ],
+        deletions=[],
+        built_at=NOW,
+        embedding_model="old-model",
+    )
+    assert index.embedding_model() == "old-model"
+    assert index.summary().embedding_model == "old-model"  # type: ignore[union-attr]
+
+    index.apply(
+        upserts=[document("README.md", "# Shop\n", vector=(0.0, 0.0, 1.0))],
+        deletions=[],
+        built_at=LATER,
+        embedding_model="new-model",
+    )
+
+    assert index.embedding_model() == "new-model"
+    assert counts(workspace)["vectors"] == 1  # pricing's old-model vectors are gone
+
+
+def test_build_without_a_model_drops_all_vectors(workspace: Path, index: SqliteIndex) -> None:
+    pricing = document("shop/pricing.py", PRICING, vector=(1.0, 0.0))
+    index.apply(upserts=[pricing], deletions=[], built_at=NOW, embedding_model="m")
+
+    index.apply(upserts=[], deletions=[], built_at=LATER, embedding_model=None)
+
+    assert index.embedding_model() is None
+    assert counts(workspace)["vectors"] == 0
+    assert counts(workspace)["chunks"] == 2
+
+
+@pytest.fixture
+def vectors(index: SqliteIndex) -> SqliteIndex:
+    index.apply(
+        upserts=[
+            document("east.py", "def east():\n    pass\n", vector=(10.0, 0.0)),
+            document("north.py", "def north():\n    pass\n", vector=(0.0, 3.0)),
+            document("northeast.py", "def northeast():\n    pass\n", vector=(1.0, 1.0)),
+            document(
+                "docs/east.md", "# East docs\n", vector=(5.0, 0.1), source="docs:python@3.15"
+            ),
+        ],
+        deletions=[],
+        built_at=NOW,
+        embedding_model="m",
+    )
+    return index
+
+
+def test_dense_search_ranks_by_cosine_similarity(vectors: SqliteIndex) -> None:
+    hits = vectors.dense_search([1.0, 0.2], SearchQuery("ignored", top_k=3))
+
+    assert [hit.doc_id for hit in hits] == ["docs/east.md", "east.py", "northeast.py"]
+    east = next(hit for hit in hits if hit.doc_id == "east.py")
+    assert east.score == pytest.approx(1 / (1.04**0.5))  # cosine of (1, 0.2) and (10, 0)
+    assert all(-1.0 <= hit.score <= 1.0 for hit in hits)
+
+
+def test_dense_filter_excludes_closer_vectors_of_another_group(vectors: SqliteIndex) -> None:
+    # The docs chunk is closer to the query than northeast.py; top_k=2 with post-filtering
+    # would keep it and drop the only other code chunk.
+    query = SearchQuery("ignored", top_k=2, filters=SearchFilters(source="code"))
+
+    hits = vectors.dense_search([1.0, 0.05], query)
+
+    assert [hit.doc_id for hit in hits] == ["east.py", "northeast.py"]
+    assert all(hit.metadata.source == "code" for hit in hits)
+
+
+def test_dense_filter_by_group_returns_that_group_only(vectors: SqliteIndex) -> None:
+    query = SearchQuery("ignored", top_k=5, filters=SearchFilters(source="docs:python@3.15"))
+
+    hits = vectors.dense_search([0.0, 1.0], query)
+
+    assert [hit.doc_id for hit in hits] == ["docs/east.md"]
+
+
+def test_dense_search_with_a_vector_of_another_dimension_is_refused(vectors: SqliteIndex) -> None:
+    with pytest.raises(RetrievalError, match="dimension"):
+        vectors.dense_search([1.0, 0.0, 0.0], SearchQuery("ignored"))
+
+
+def test_dense_search_without_an_index_says_how_to_build_it(index: SqliteIndex) -> None:
+    with pytest.raises(RetrievalError, match="codalado index build"):
+        index.dense_search([1.0, 0.0], SearchQuery("ignored"))

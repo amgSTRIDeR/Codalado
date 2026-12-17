@@ -9,11 +9,12 @@ See docs/specs/04-code-index.md and docs/specs/06-hybrid-rag.md.
 
 import hashlib
 from collections import Counter
-from collections.abc import Iterable
-from dataclasses import dataclass
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 
 from codalado.chunking import chunk_file, chunk_id, chunk_language, context_header
+from codalado.llm_base import EmbeddingPort, LLMError
 from codalado.retrieval_base import (
     ChunkMetadata,
     IndexedChunk,
@@ -21,7 +22,7 @@ from codalado.retrieval_base import (
     IndexStorePort,
     RetrievalError,
 )
-from codalado.security import is_forbidden_path
+from codalado.security import is_forbidden_path, redact
 from codalado.workspace import WorkspaceError, resolve_in_workspace
 
 INDEX_DIR = PurePosixPath(".codalado/index")
@@ -41,8 +42,10 @@ class BuildStats:
     added: int
     updated: int
     removed: int
-    unchanged: int
+    unchanged: int  # files whose content did not change (they may still be re-embedded)
     skipped: dict[str, int]  # reason -> number of files
+    embedded: int = 0  # chunks that got a vector in this build
+    embedding_notice: str | None = None  # why vectors are missing, for the user
 
 
 @dataclass(frozen=True)
@@ -53,6 +56,7 @@ class IndexStatus:
     changed: list[str]
     new: list[str]
     missing: list[str]
+    embedding_model: str | None = None  # the model of the stored vectors, if any
 
 
 def index_dir(workspace: Path, *, create: bool) -> Path:
@@ -93,15 +97,25 @@ def make_document(path: str, content_hash: str, text: str) -> IndexedDocument:
 
 
 def build_index(
-    workspace: Path, files: Iterable[str], store: IndexStorePort, now: str
+    workspace: Path,
+    files: Iterable[str],
+    store: IndexStorePort,
+    now: str,
+    embedder: EmbeddingPort | None = None,
 ) -> BuildStats:
     """Bring the index in line with ``files``: only new and changed files are re-chunked.
 
     Files that are gone, or no longer eligible, are removed from the index. The store
     applies everything in one transaction, so a failed build keeps the previous index.
+
+    With ``embedder``, the new chunks get vectors (header and text). If the index holds
+    vectors of another model, or none, every file is re-embedded. If the model fails, the
+    build still succeeds without any vectors (lexical search keeps working) and says why.
     """
     summary = store.summary()
     stored = dict(summary.documents) if summary is not None else {}
+    model = embedder.model if embedder is not None else None
+    reembed = embedder is not None and summary is not None and summary.embedding_model != model
     skipped: Counter[str] = Counter()
     current: set[str] = set()
     upserts: list[IndexedDocument] = []
@@ -115,6 +129,8 @@ def build_index(
         current.add(path)
         content_hash = hashlib.sha256(data).hexdigest()
         if stored.get(path) == content_hash:
+            if reembed:
+                upserts.append(make_document(path, content_hash, text))
             continue
         if path in stored:
             updated += 1
@@ -122,7 +138,14 @@ def build_index(
             added += 1
         upserts.append(make_document(path, content_hash, text))
     deletions = sorted(stored.keys() - current)
-    store.apply(upserts=upserts, deletions=deletions, built_at=now)
+    notice = None
+    if embedder is not None:
+        try:
+            upserts = _with_vectors(upserts, embedder)
+        except LLMError as error:
+            model = None
+            notice = f"embedding model {embedder.model} is unavailable: {redact(str(error))}"
+    store.apply(upserts=upserts, deletions=deletions, built_at=now, embedding_model=model)
     after = store.summary()
     return BuildStats(
         files=len(after.documents) if after is not None else 0,
@@ -132,7 +155,26 @@ def build_index(
         removed=len(deletions),
         unchanged=len(current) - added - updated,
         skipped=dict(skipped),
+        embedded=sum(len(d.chunks) for d in upserts) if model is not None else 0,
+        embedding_notice=notice,
     )
+
+
+def _with_vectors(
+    documents: Sequence[IndexedDocument], embedder: EmbeddingPort
+) -> list[IndexedDocument]:
+    """The documents with a vector on every chunk; raises ``LLMError``."""
+    texts = [
+        f"{chunk.metadata.header}\n{chunk.content}" for d in documents for chunk in d.chunks
+    ]
+    vectors = iter(embedder.embed_documents(texts) if texts else [])
+    try:
+        return [
+            replace(d, chunks=tuple(replace(c, vector=tuple(next(vectors))) for c in d.chunks))
+            for d in documents
+        ]
+    except StopIteration:
+        raise LLMError(f"{embedder.model} returned fewer vectors than texts") from None
 
 
 def index_status(
@@ -155,6 +197,7 @@ def index_status(
         changed=sorted(p for p in current.keys() & stored.keys() if current[p] != stored[p]),
         new=sorted(current.keys() - stored.keys()),
         missing=sorted(stored.keys() - current.keys()),
+        embedding_model=summary.embedding_model,
     )
 
 

@@ -9,10 +9,11 @@ See docs/specs/06-hybrid-rag.md and docs/adr/0002-sqlite-code-index.md.
 """
 
 import sqlite3
-from array import array
 from collections.abc import Iterator, Sequence
 from contextlib import closing, contextmanager
 from pathlib import Path
+
+import numpy as np
 
 from codalado.bm25 import tokenize
 from codalado.index import index_dir
@@ -84,14 +85,34 @@ class SqliteIndex:
                 return None
             documents = dict(connection.execute("SELECT doc_id, content_hash FROM documents"))
             (chunks,) = connection.execute("SELECT count(*) FROM chunks").fetchone()
-            return IndexSummary(built_at=built_at, chunks=chunks, documents=documents)
+            return IndexSummary(
+                built_at=built_at,
+                chunks=chunks,
+                documents=documents,
+                embedding_model=_meta(connection, "embedding_model"),
+            )
+
+    def embedding_model(self) -> str | None:
+        with self._reader() as connection:
+            return None if connection is None else _meta(connection, "embedding_model")
 
     def apply(
-        self, *, upserts: Sequence[IndexedDocument], deletions: Sequence[str], built_at: str
+        self,
+        *,
+        upserts: Sequence[IndexedDocument],
+        deletions: Sequence[str],
+        built_at: str,
+        embedding_model: str | None = None,
     ) -> None:
+        if embedding_model is None and any(
+            chunk.vector is not None for document in upserts for chunk in document.chunks
+        ):
+            raise ValueError("vectors need the embedding_model that made them")
         try:
             with self._writer() as connection, connection:
                 # One transaction: committed on success, rolled back on any error.
+                if _meta(connection, "embedding_model") != embedding_model:
+                    _reset_vectors(connection, embedding_model)
                 for doc_id in deletions:
                     connection.execute("DELETE FROM documents WHERE doc_id = ?", (doc_id,))
                 for document in upserts:
@@ -123,6 +144,37 @@ class SqliteIndex:
                 raise RetrievalError(f"the code index is damaged: {_REBUILD}") from None
         # bm25() is lower-is-better; negate it so higher is better, as the port says.
         return [_retrieved(row[:-1], -row[-1]) for row in rows]
+
+    def dense_search(self, vector: Sequence[float], query: SearchQuery) -> list[RetrievedChunk]:
+        """Vector channel: cosine similarity in SQL, filters before ``LIMIT``."""
+        target = _normalized(vector)
+        where, params = _filter_sql(query.filters)
+        sql = (
+            f"SELECT {_COLUMNS}, similarity(v.vector) AS similarity "  # noqa: S608 - fixed columns and clauses
+            f"FROM vectors AS v JOIN chunks AS c ON c.id = v.chunk WHERE 1 = 1{where} "
+            "ORDER BY similarity DESC, c.chunk_id LIMIT :limit"
+        )
+        with self._reader() as connection:
+            if connection is None:
+                raise RetrievalError(f"no code index yet: {_REBUILD}")
+            dimensions = _meta(connection, "dimensions")
+            if dimensions is not None and int(dimensions) != len(target):
+                raise RetrievalError(
+                    f"query vector dimension {len(target)} does not match the index "
+                    f"({dimensions}): {_REBUILD}"
+                )
+            # Stored vectors are unit length, so the dot product is the cosine similarity.
+            connection.create_function(
+                "similarity",
+                1,
+                lambda blob: float(np.frombuffer(blob, dtype=np.float32) @ target),
+                deterministic=True,
+            )
+            try:
+                rows = connection.execute(sql, {**params, "limit": query.top_k}).fetchall()
+            except sqlite3.Error:
+                raise RetrievalError(f"the code index is damaged: {_REBUILD}") from None
+        return [_retrieved(row[:-1], row[-1]) for row in rows]
 
     def _path(self, *, create: bool) -> Path:
         return index_dir(self._workspace, create=create) / INDEX_FILE
@@ -218,8 +270,23 @@ def _store(connection: sqlite3.Connection, document: IndexedDocument) -> None:
         connection.execute("INSERT INTO chunks_fts (rowid, terms) VALUES (?, ?)", (row_id, terms))
         if chunk.vector is not None:
             _check_dimensions(connection, len(chunk.vector))
-            blob = array("f", chunk.vector).tobytes()
+            blob = _normalized(chunk.vector).tobytes()
             connection.execute("INSERT INTO vectors (chunk, vector) VALUES (?, ?)", (row_id, blob))
+
+
+def _reset_vectors(connection: sqlite3.Connection, embedding_model: str | None) -> None:
+    """Drop every vector: they belong to another model (or to none)."""
+    connection.execute("DELETE FROM vectors")
+    connection.execute("DELETE FROM meta WHERE key IN ('dimensions', 'embedding_model')")
+    if embedding_model is not None:
+        _set_meta(connection, "embedding_model", embedding_model)
+
+
+def _normalized(vector: Sequence[float]) -> np.ndarray:
+    """A float32 unit vector; a zero vector stays zero (similar to nothing)."""
+    array = np.asarray(vector, dtype=np.float32)
+    norm = float(np.linalg.norm(array))
+    return array / norm if norm > 0 else array
 
 
 def _check_dimensions(connection: sqlite3.Connection, dimensions: int) -> None:

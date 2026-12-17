@@ -48,11 +48,18 @@ class SpyStore:
         return self.store.summary()
 
     def apply(
-        self, *, upserts: Sequence[IndexedDocument], deletions: Sequence[str], built_at: str
+        self,
+        *,
+        upserts: Sequence[IndexedDocument],
+        deletions: Sequence[str],
+        built_at: str,
+        embedding_model: str | None = None,
     ) -> None:
         self.upserts.append([document.doc_id for document in upserts])
         self.deletions.append(list(deletions))
-        self.store.apply(upserts=upserts, deletions=deletions, built_at=built_at)
+        self.store.apply(
+            upserts=upserts, deletions=deletions, built_at=built_at, embedding_model=embedding_model
+        )
 
 
 @pytest.fixture
@@ -97,7 +104,7 @@ def test_first_build_adds_every_file(workspace: Path, store: SpyStore) -> None:
     stats = build_index(workspace, FILES, store, now=NOW)
 
     assert stats == BuildStats(
-        files=2, chunks=3, added=2, updated=0, removed=0, unchanged=0, skipped={}
+        files=2, chunks=3, added=2, updated=0, removed=0, unchanged=0, skipped={}, embedded=0
     )
     assert store.upserts == [FILES]
 
@@ -262,3 +269,84 @@ def test_incremental_builds_match_a_build_from_scratch(steps: list[dict[str, str
         chunks, fts, documents = _index_rows(incremental)
         assert (chunks, fts, documents) == _index_rows(fresh)
         assert fts == len(chunks)
+
+
+def vector_count(workspace: Path) -> int:
+    with sqlite3.connect(workspace / INDEX_DIR / INDEX_FILE) as connection:
+        return connection.execute("SELECT count(*) FROM vectors").fetchone()[0]
+
+
+def test_build_embeds_every_chunk_with_its_header(workspace: Path, fake_embedder) -> None:
+    store = SqliteIndex(workspace)
+
+    stats = build_index(workspace, FILES, store, now=NOW, embedder=fake_embedder)
+
+    assert stats.embedded == 3
+    assert stats.embedding_notice is None
+    assert vector_count(workspace) == 3
+    assert store.embedding_model() == "fake-embed"
+    assert all(text.startswith("[File: ") for text in fake_embedder.documents)
+    assert any("def calculate_discount" in text for text in fake_embedder.documents)
+
+
+def test_rebuild_embeds_only_changed_files(workspace: Path, fake_embedder) -> None:
+    store = SqliteIndex(workspace)
+    build_index(workspace, FILES, store, now=NOW, embedder=fake_embedder)
+    fake_embedder.documents.clear()
+    (workspace / "README.md").write_text("# Shop\n\nNew text.\n")
+
+    stats = build_index(workspace, FILES, store, now=LATER, embedder=fake_embedder)
+
+    assert stats.embedded == 1
+    assert [text.splitlines()[0] for text in fake_embedder.documents] == [
+        "[File: README.md | Section: Shop]"
+    ]
+    assert vector_count(workspace) == 3
+
+
+def test_another_embedding_model_reembeds_everything(workspace: Path, fake_embedder) -> None:
+    store = SqliteIndex(workspace)
+    build_index(workspace, FILES, store, now=NOW, embedder=fake_embedder)
+    fake_embedder.model = "other-embed"
+
+    stats = build_index(workspace, FILES, store, now=LATER, embedder=fake_embedder)
+
+    assert stats.embedded == 3
+    assert (stats.added, stats.updated, stats.unchanged) == (0, 0, 2)
+    assert store.embedding_model() == "other-embed"
+    assert vector_count(workspace) == 3
+
+
+def test_unavailable_embedding_model_keeps_a_lexical_index(
+    workspace: Path, fake_embedder
+) -> None:
+    store = SqliteIndex(workspace)
+    fake_embedder.fail = True
+
+    stats = build_index(workspace, FILES, store, now=NOW, embedder=fake_embedder)
+
+    assert stats.files == 2
+    assert stats.embedded == 0
+    assert stats.embedding_notice is not None
+    assert "fake-embed" in stats.embedding_notice
+    assert "embedding model is down" in stats.embedding_notice
+    assert vector_count(workspace) == 0
+    assert store.embedding_model() is None
+    assert store.search(SearchQuery("calculate_discount"))
+
+    fake_embedder.fail = False
+    recovered = build_index(workspace, FILES, store, now=LATER, embedder=fake_embedder)
+
+    assert recovered.embedded == 3
+    assert store.embedding_model() == "fake-embed"
+
+
+def test_build_without_an_embedder_drops_old_vectors(workspace: Path, fake_embedder) -> None:
+    store = SqliteIndex(workspace)
+    build_index(workspace, FILES, store, now=NOW, embedder=fake_embedder)
+
+    stats = build_index(workspace, FILES, store, now=LATER)
+
+    assert stats.embedded == 0
+    assert vector_count(workspace) == 0
+    assert store.embedding_model() is None
