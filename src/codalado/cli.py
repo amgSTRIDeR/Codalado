@@ -5,12 +5,13 @@ import logging
 import os
 import sys
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any
 
 import typer
+import yaml
 from rich.console import Console
 from rich.live import Live
 from rich.markdown import Markdown
@@ -30,7 +31,7 @@ from codalado.hybrid import HybridRetriever
 from codalado.index import build_index, index_status
 from codalado.llm_base import ChatClient, ChatReply, LLMError
 from codalado.prompt_processor import make_optimizer, make_translator
-from codalado.retrieval_base import RetrievalError, SearchFilters, SearchQuery
+from codalado.retrieval_base import RetrievalError, RetrievedChunk, SearchFilters, SearchQuery
 from codalado.router import (
     Executor,
     ExternalTier,
@@ -39,6 +40,7 @@ from codalado.router import (
     make_local_decide,
     route,
 )
+from codalado.search_eval import EvalCase, evaluate, parse_cases
 from codalado.security import secret_env_values
 from codalado.session import ChatSession
 from codalado.skills import SkillRegistry
@@ -879,3 +881,79 @@ def answer(
         console.print_json(_grounded_json(result))
     else:
         _print_grounded(result)
+
+
+bench_app = typer.Typer(help="Measure Codalado on fixed sets of cases.", no_args_is_help=True)
+app.add_typer(bench_app, name="bench")
+
+
+def _load_cases_or_exit(path: Path) -> list[EvalCase]:
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        return parse_cases(data)
+    except (OSError, UnicodeDecodeError, yaml.YAMLError, ValueError) as exc:
+        err_console.print(Text(f"Invalid case file {path}: {exc}", style="red"))
+        raise typer.Exit(code=1) from exc
+
+
+@bench_app.command("search")
+def bench_search(
+    ctx: typer.Context,
+    cases_file: Annotated[
+        Path, typer.Argument(help="YAML list of {query, path, symbol?, path_prefix?}.")
+    ],
+    k: Annotated[int, typer.Option("-k", min=1, max=50, help="Results that count.")] = 5,
+    as_json: Annotated[bool, typer.Option("--json", help="Print the scores as JSON.")] = False,
+) -> None:
+    """Recall@k and MRR@k of keyword, semantic and hybrid search on the current index."""
+    cases = _load_cases_or_exit(cases_file)
+    config = _load_config_or_exit(ctx).config
+    workspace = _workspace_or_exit()
+    index = SqliteIndex(workspace)
+    embedder = _embedder(config)
+    try:
+        stored = index.embedding_model()
+        if index.summary() is None:
+            raise RetrievalError("no code index yet: run `codalado index build`")
+        modes: list[tuple[str, Callable[[SearchQuery], list[RetrievedChunk]]]] = [
+            ("lexical", index.search)
+        ]
+        if embedder is not None and stored == embedder.model:
+            dense_embedder = embedder
+            modes.append(
+                ("dense", lambda q: index.dense_search(dense_embedder.embed_query(q.text), q))
+            )
+            modes.append(("hybrid", HybridRetriever(index, embedder).search))
+        else:
+            reason = (
+                "semantic search is disabled in the config"
+                if embedder is None
+                else f"the index has no vectors of {embedder.model}: run `codalado index build`"
+            )
+            err_console.print(Text(f"Measuring keyword search only ({reason}).", style="yellow"))
+        with err_console.status(f"Running {len(cases)} cases..."):
+            scores = [evaluate(mode, cases, search, k) for mode, search in modes]
+    except (RetrievalError, LLMError) as exc:
+        err_console.print(f"[red]Error:[/red] {escape(str(exc))}")
+        raise typer.Exit(code=1) from exc
+
+    model = stored if len(scores) > 1 else None
+    if as_json:
+        console.print_json(
+            json.dumps({"cases": len(cases), "embedding_model": model,
+                        "scores": [asdict(score) for score in scores]}, ensure_ascii=False)
+        )
+        return
+    title = f"Search quality: {len(cases)} cases, top {k}" + (f", vectors {model}" if model else "")
+    table = Table(title=title)
+    for column in ("Mode", f"recall@{k}", f"MRR@{k}", "avg ms"):
+        table.add_column(column)
+    for score in scores:
+        table.add_row(
+            score.mode, f"{score.recall:.2f}", f"{score.mrr:.2f}", f"{score.mean_latency_ms:.0f}"
+        )
+    console.print(table)
+    for score in scores:
+        if score.misses:
+            # Queries come from the case file: printed literally, never as markup.
+            console.print(Text(f"{score.mode} misses: {'; '.join(score.misses)}", style="dim"))

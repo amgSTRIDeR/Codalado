@@ -8,7 +8,8 @@
 · **Tests:** `tests/test_retrieval_base.py`, `tests/test_chunking.py`, `tests/test_index.py`,
 `tests/test_sqlite_index.py`, `tests/test_hybrid.py`, `tests/test_ollama.py`, `tests/test_config.py`,
 `tests/test_index_cli.py`, `tests/test_code_skills.py`, `tests/test_grounded.py`,
-`tests/test_answer_cli.py`, `tests/test_ollama_real.py` and `tests/test_grounded_real.py` (`real_llm`)
+`tests/test_answer_cli.py`, `tests/test_search_eval.py`, `tests/test_search_cases.py`,
+`tests/test_bench_cli.py`, `tests/test_ollama_real.py` and `tests/test_grounded_real.py` (`real_llm`)
 · **MVP plan:** day 13, steps 13.1–13.5 (homework 6, track 4, branch `feature/hybrid-rag`)
 · **Decision:** [ADR 0002](../adr/0002-sqlite-code-index.md)
 
@@ -206,6 +207,25 @@ def answer_from_chunks(client, question, chunks, *, language) -> Generator[Event
   location, chunk id and quote, and the number of chunks searched; `--json` prints the answer with the
   cited chunks' locations. Everything is printed literally, never as markup.
 - If retrieved chunks are ever sent to an external model, the External Gateway applies.
+
+### Evaluation (13.5)
+
+Implemented in `codalado.search_eval` (domain) and `codalado bench search` (CLI); cases in
+`bench/search-cases.yaml`.
+
+- A case is a query, the file that answers it, optionally a symbol and a `path_prefix` pre-filter.
+  A retrieved chunk is relevant when its path matches and its symbol is the expected one or one of
+  its methods (`Cls` matches `Cls.method`); without a symbol, any chunk of the file is relevant.
+- `evaluate(mode, cases, search, k)` runs each case through the search with `top_k = k` and reports
+  **recall@k** (share of cases with a relevant chunk in the top k), **MRR@k** (mean of 1/rank of the
+  first relevant chunk, 0 when it is not in the top k), the mean latency and the missed queries.
+- `codalado bench search CASES [-k N] [--json]` measures `lexical`, `dense` (query vector only) and
+  `hybrid` on the current index; without vectors of the configured model it measures `lexical` only
+  and says why. It reads the index and calls only the local embedding model.
+- `bench/search-cases.yaml`: 29 cases on this repository — exact identifiers, English and Russian
+  descriptions; `tests/test_search_cases.py` checks that every path and symbol still exists.
+- Results are per index, embedding model and case set, not per code version; they are recorded
+  with the date in `PROJECT.md`, never as general claims.
 
 ## Constraints
 

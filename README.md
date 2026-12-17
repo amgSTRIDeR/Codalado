@@ -187,7 +187,7 @@ Run commands from the target Git repository once Codalado is installed and avail
 
 Implemented now: `doctor` (runtime, config, Ollama and local model checks), `ask` (local model only, no session
 context), `chat` (history kept in memory for the session; local answers stream), `explain FILE`, `index build|status`,
-`search [--lexical]`, `answer` and the global `--config PATH` and `--verbose` options (`--verbose` logs each model request's
+`search [--lexical]`, `answer`, `bench search` and the global `--config PATH` and `--verbose` options (`--verbose` logs each model request's
 model, latency and token counts, never its content). The other commands are planned. In `chat`, each message is
 routed first:
 
@@ -222,6 +222,7 @@ Secret and config files, symlinks and paths outside the repository are refused b
 | `codalado index status` | Show the index size and files changed since the last build |
 | `codalado search "where is the discount calculated"` | Search the codebase semantically |
 | `codalado answer "how is the discount calculated?"` | Answer from the code index with verified citations |
+| `codalado bench search bench/search-cases.yaml` | Measure recall@5 and MRR of keyword, semantic and hybrid search |
 | `codalado git status` | Show repository status |
 | `codalado git diff` | Show repository changes |
 | `codalado git commit-message` | Suggest a commit title from staged changes |
