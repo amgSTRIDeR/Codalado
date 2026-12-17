@@ -8,6 +8,7 @@ Every test runs offline, without an Ollama daemon and without API keys:
   developer's shell or ``config.yaml`` cannot leak into tests.
 * ``ollama_api`` mocks the Ollama HTTP API with respx.
 * ``fake_llm`` replaces the LiteLLM boundary in ``codalado.llm``.
+* ``fake_embedder`` is a deterministic ``EmbeddingPort`` (``FakeEmbeddingAdapter``).
 
 Tests that need a real model are marked ``@pytest.mark.real_llm`` and are
 deselected by default; run them with
@@ -15,7 +16,9 @@ deselected by default; run them with
 ``--disable-socket`` option in addopts).
 """
 
+import hashlib
 import os
+from collections.abc import Sequence
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -24,6 +27,9 @@ import pytest
 import respx
 from hypothesis import settings
 from hypothesis.database import DirectoryBasedExampleDatabase
+
+from codalado.bm25 import tokenize
+from codalado.llm_base import LLMError
 
 # litellm downloads its model price map on import unless told not to.
 os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
@@ -125,3 +131,44 @@ def fake_llm(mocker) -> MagicMock:
     fake.usage = (12, 3)
     fake.finish_reason = "stop"
     return fake
+
+
+class FakeEmbeddingAdapter:
+    """A deterministic ``EmbeddingPort``: a bag of hashed words, no model.
+
+    Texts that share words get similar vectors, so ranking tests mean something.
+    ``fail = True`` makes every call raise ``LLMError``, like an unavailable model.
+    ``documents`` and ``queries`` record what was embedded.
+    """
+
+    DIMENSIONS = 32
+
+    def __init__(self, model: str = "fake-embed") -> None:
+        self.model = model
+        self.fail = False
+        self.documents: list[str] = []
+        self.queries: list[str] = []
+
+    def _vector(self, text: str) -> list[float]:
+        vector = [0.0] * self.DIMENSIONS
+        for word in tokenize(text):
+            bucket = int(hashlib.sha256(word.encode()).hexdigest(), 16) % self.DIMENSIONS
+            vector[bucket] += 1.0
+        return vector
+
+    def embed_documents(self, texts: Sequence[str]) -> list[list[float]]:
+        if self.fail:
+            raise LLMError("ConnectError: embedding model is down")
+        self.documents.extend(texts)
+        return [self._vector(text) for text in texts]
+
+    def embed_query(self, text: str) -> list[float]:
+        if self.fail:
+            raise LLMError("ConnectError: embedding model is down")
+        self.queries.append(text)
+        return self._vector(text)
+
+
+@pytest.fixture
+def fake_embedder() -> FakeEmbeddingAdapter:
+    return FakeEmbeddingAdapter()

@@ -3,6 +3,7 @@ import pytest
 from codalado.code_skills import MAX_READ_LINES, code_skills
 from codalado.index import build_index
 from codalado.skills import SkillError, SkillRegistry
+from codalado.sqlite_index import SqliteIndex
 
 
 def _decline(_skill, _args) -> bool:
@@ -22,7 +23,7 @@ def workspace(tmp_path):
 
 @pytest.fixture
 def registry(workspace) -> SkillRegistry:
-    return SkillRegistry(code_skills(workspace))
+    return SkillRegistry(code_skills(workspace, SqliteIndex(workspace)))
 
 
 def test_code_skills_are_read_only(registry) -> None:
@@ -132,7 +133,7 @@ def test_search_code_without_an_index_says_how_to_build_it(registry) -> None:
 
 
 def test_search_code_returns_located_snippets(workspace, registry) -> None:
-    build_index(workspace, ["shop/cart.py"], now="2026-12-09T00:00:00Z")
+    build_index(workspace, ["shop/cart.py"], SqliteIndex(workspace), now="2026-12-09T00:00:00Z")
 
     result = registry.invoke("search_code", {"query": "discount price", "k": 1}, _decline)
 
@@ -142,8 +143,17 @@ def test_search_code_returns_located_snippets(workspace, registry) -> None:
     assert "1 | def discount(price):" in result.output
 
 
+def test_search_code_with_a_blank_query_is_refused(workspace, registry) -> None:
+    build_index(workspace, ["shop/cart.py"], SqliteIndex(workspace), now="2026-12-09T00:00:00Z")
+
+    result = registry.invoke("search_code", {"query": "   "}, _decline)
+
+    assert not result.ok
+    assert "blank" in result.output
+
+
 def test_search_code_with_no_hits_says_so(workspace, registry) -> None:
-    build_index(workspace, ["shop/cart.py"], now="2026-12-09T00:00:00Z")
+    build_index(workspace, ["shop/cart.py"], SqliteIndex(workspace), now="2026-12-09T00:00:00Z")
 
     result = registry.invoke("search_code", {"query": "zebra"}, _decline)
 

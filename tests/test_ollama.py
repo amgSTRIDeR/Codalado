@@ -301,3 +301,102 @@ def test_stream_error_after_first_chunk_is_not_retried(ollama_api, retry_sleeps)
 
     assert route.call_count == 1
     assert retry_sleeps == []
+
+
+EMBED_MODEL = "nomic-embed-text"
+
+
+def _embedder(**overrides) -> ollama.OllamaEmbedder:
+    values = {"document_prefix": "search_document: ", "query_prefix": "search_query: ",
+              "batch_size": 2}
+    values.update(overrides)
+    return ollama.OllamaEmbedder(EMBED_MODEL, **values)
+
+
+def _embed_reply(request: httpx.Request) -> httpx.Response:
+    texts = json.loads(request.content)["input"]
+    return httpx.Response(
+        200, json={"model": EMBED_MODEL, "embeddings": [[float(len(t)), 1.0] for t in texts]}
+    )
+
+
+def test_embed_documents_sends_prefixed_batches_and_keeps_order(ollama_api) -> None:
+    route = ollama_api.post("/api/embed").mock(side_effect=_embed_reply)
+
+    vectors = _embedder().embed_documents(["a", "bb", "ccc"])
+
+    prefix = len("search_document: ")
+    assert vectors == [[prefix + 1.0, 1.0], [prefix + 2.0, 1.0], [prefix + 3.0, 1.0]]
+    sent = [json.loads(call.request.content) for call in route.calls]
+    assert [request["input"] for request in sent] == [
+        ["search_document: a", "search_document: bb"],
+        ["search_document: ccc"],
+    ]
+    assert all(request["model"] == EMBED_MODEL for request in sent)
+    assert all(request["truncate"] is True for request in sent)
+
+
+def test_embed_query_uses_the_query_prefix(ollama_api) -> None:
+    route = ollama_api.post("/api/embed").mock(side_effect=_embed_reply)
+
+    vector = _embedder().embed_query("where is the discount")
+
+    assert json.loads(route.calls.last.request.content)["input"] == [
+        "search_query: where is the discount"
+    ]
+    assert vector == [float(len("search_query: where is the discount")), 1.0]
+
+
+def test_embed_documents_without_texts_sends_nothing(ollama_api) -> None:
+    route = ollama_api.post("/api/embed").mock(side_effect=_embed_reply)
+
+    assert _embedder().embed_documents([]) == []
+    assert route.call_count == 0
+
+
+@pytest.mark.parametrize(
+    "embeddings",
+    [[[1.0, 0.0]], [[1.0, 0.0], [1.0]], [[1.0, 0.0], [float("nan"), 0.0]], [[], []]],
+    ids=["count", "dimensions", "non-finite", "empty"],
+)
+def test_malformed_embeddings_are_refused(ollama_api, embeddings) -> None:
+    # Raw text: NaN is not valid JSON for the serializer, but a server can still send it.
+    body = json.dumps({"model": EMBED_MODEL, "embeddings": embeddings})
+    ollama_api.post("/api/embed").respond(
+        content=body.encode(), headers={"Content-Type": "application/json"}
+    )
+
+    with pytest.raises(ollama.OllamaError, match="embedding"):
+        _embedder().embed_documents(["a", "b"])
+
+
+def test_missing_embedding_model_is_reported(ollama_api, retry_sleeps) -> None:
+    route = ollama_api.post("/api/embed").respond(
+        status_code=404, json={"error": f'model "{EMBED_MODEL}" not found, try pulling it first'}
+    )
+
+    with pytest.raises(ollama.OllamaError, match="not found"):
+        _embedder().embed_query("x")
+    assert route.call_count == 1
+
+
+def test_embedding_retries_transient_errors(ollama_api, retry_sleeps) -> None:
+    route = ollama_api.post("/api/embed")
+    route.side_effect = [httpx.Response(503, json={"error": "busy"}), _embed_reply]
+
+    assert _embedder().embed_query("x") == [float(len("search_query: x")), 1.0]
+    assert route.call_count == 2
+
+
+def test_embedding_logs_model_count_and_latency_without_content(ollama_api, caplog) -> None:
+    ollama_api.post("/api/embed").mock(side_effect=_embed_reply)
+
+    with caplog.at_level(logging.INFO, logger="codalado.ollama"):
+        _embedder().embed_documents(["private code"])
+
+    [record] = [r for r in caplog.records if r.name == "codalado.ollama"]
+    text = record.getMessage()
+    assert f"model={EMBED_MODEL}" in text
+    assert "texts=1" in text
+    assert re.search(r"latency_ms=\d+", text)
+    assert "private code" not in text

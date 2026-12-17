@@ -4,7 +4,17 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from codalado.chunking import MAX_CHUNK_LINES, WINDOW_LINES, WINDOW_OVERLAP, Chunk, chunk_file
+from codalado.chunking import (
+    MARKDOWN_OVERLAP,
+    MAX_CHUNK_LINES,
+    WINDOW_LINES,
+    WINDOW_OVERLAP,
+    Chunk,
+    chunk_file,
+    chunk_id,
+    chunk_language,
+    context_header,
+)
 
 SOURCE = '''"""Shop pricing."""
 import math
@@ -88,7 +98,7 @@ def test_file_with_syntax_errors_falls_back_to_windows() -> None:
 def test_file_without_a_language_pack_is_split_into_overlapping_windows() -> None:
     text = "\n".join(f"line {number}" for number in range(1, 91))
 
-    chunks = chunk_file("docs/notes.md", text)
+    chunks = chunk_file("docs/notes.txt", text)
 
     step = WINDOW_LINES - WINDOW_OVERLAP
     assert summary(chunks) == [
@@ -169,3 +179,118 @@ def test_windows_cover_every_non_blank_line(text: str) -> None:
 
     _check_invariants(text, chunks)
     assert all(chunk.end_line - chunk.start_line < WINDOW_LINES for chunk in chunks)
+
+
+MARKDOWN = """Intro line.
+
+# Codalado
+
+A local-first assistant.
+
+## Install
+
+```bash
+# not a heading: inside a fence
+uv sync
+```
+
+### Ollama on the host
+
+Bind to docker0.
+
+#### Details stay in the section
+
+More text.
+
+## Usage
+
+Run it.
+"""
+
+
+def test_markdown_is_split_by_headings_up_to_level_three() -> None:
+    chunks = chunk_file("README.md", MARKDOWN)
+
+    assert summary(chunks) == [
+        (1, 1, "section", None),
+        (3, 5, "section", "Codalado"),
+        (7, 12, "section", "Codalado > Install"),
+        (14, 20, "section", "Codalado > Install > Ollama on the host"),
+        (22, 24, "section", "Codalado > Usage"),
+    ]
+    assert chunks[2].text.startswith("## Install")
+    assert "# not a heading" in chunks[2].text
+
+
+def test_markdown_heading_trail_resets_at_a_higher_level() -> None:
+    text = "## A\n\ntext\n\n# B\n\n### C\n\nmore\n"
+
+    assert [chunk.symbol for chunk in chunk_file("x.md", text)] == ["A", "B", "B > C"]
+
+
+def test_long_markdown_section_is_split_into_overlapping_pieces() -> None:
+    body = "".join(f"line {number}\n" for number in range(MAX_CHUNK_LINES + 20))
+    text = "# Big\n" + body
+
+    chunks = chunk_file("notes.markdown", text)
+
+    step = MAX_CHUNK_LINES - MARKDOWN_OVERLAP
+    assert summary(chunks) == [
+        (1, MAX_CHUNK_LINES, "section", "Big"),
+        (1 + step, MAX_CHUNK_LINES + 21, "section", "Big"),
+    ]
+    assert 0.10 <= MARKDOWN_OVERLAP / MAX_CHUNK_LINES <= 0.15
+
+
+_markdown_lines = st.sampled_from(["# H1", "## H2", "### H3", "#### H4", "text", "", "```", "~~~"])
+
+
+@given(lines=st.lists(_markdown_lines, max_size=60))
+def test_markdown_chunks_cover_every_non_blank_line(lines: list[str]) -> None:
+    text = "\n".join(lines)
+
+    chunks = chunk_file("doc.md", text)
+
+    _check_invariants(text, chunks)
+    assert all(chunk.kind == "section" for chunk in chunks)
+
+
+@pytest.mark.parametrize(
+    ("path", "language"),
+    [("src/a.py", "python"), ("README.md", "markdown"), ("Doc.MD", "markdown"), ("a.txt", None)],
+)
+def test_chunk_language_comes_from_the_language_pack_or_markdown(
+    path: str, language: str | None
+) -> None:
+    assert chunk_language(path) == language
+
+
+def test_context_header_names_file_symbol_and_language() -> None:
+    chunk = chunk_file("shop/pricing.py", SOURCE)[1]
+
+    assert context_header(chunk) == (
+        "[File: shop/pricing.py | Symbol: calculate_discount | Language: python]"
+    )
+
+
+def test_context_header_of_markdown_names_the_section() -> None:
+    chunk = chunk_file("README.md", MARKDOWN)[2]
+
+    assert context_header(chunk) == "[File: README.md | Section: Codalado > Install]"
+
+
+def test_context_header_omits_missing_parts() -> None:
+    chunk = Chunk("notes.txt", 1, 2, "window", None, "a\nb")
+
+    assert context_header(chunk) == "[File: notes.txt]"
+
+
+def test_chunk_id_is_stable_and_changes_with_content_or_place() -> None:
+    chunk = Chunk("a.py", 1, 2, "function", "f", "def f():\n    pass")
+
+    assert chunk_id(chunk) == chunk_id(Chunk("a.py", 1, 2, "function", "f", "def f():\n    pass"))
+    assert len(chunk_id(chunk)) == 16
+    assert int(chunk_id(chunk), 16) >= 0
+    assert chunk_id(chunk) != chunk_id(Chunk("a.py", 1, 2, "function", "f", "def f():\n    return"))
+    assert chunk_id(chunk) != chunk_id(Chunk("b.py", 1, 2, "function", "f", "def f():\n    pass"))
+    assert chunk_id(chunk) != chunk_id(Chunk("a.py", 3, 4, "function", "f", "def f():\n    pass"))

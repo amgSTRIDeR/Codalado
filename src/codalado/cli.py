@@ -1,15 +1,17 @@
 """Command-line interface: ``codalado <command>``."""
 
+import json
 import logging
 import os
 import sys
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any
 
 import typer
+import yaml
 from rich.console import Console
 from rich.live import Live
 from rich.markdown import Markdown
@@ -24,9 +26,12 @@ from codalado.config import Config, ConfigError, LoadedConfig, LocalModelConfig,
 from codalado.events import Delta, Done, Retry, ToolResult, ToolStart
 from codalado.explain import CodeExplanation, ExplainError, explain_file
 from codalado.gateway import Choice, ExternalRequest, Gateway, Preview
-from codalado.index import CodeIndexError, build_index, index_status, search_lexical
+from codalado.grounded import GroundedResult, answer_from_chunks
+from codalado.hybrid import HybridRetriever
+from codalado.index import build_index, index_status
 from codalado.llm_base import ChatClient, ChatReply, LLMError
 from codalado.prompt_processor import make_optimizer, make_translator
+from codalado.retrieval_base import RetrievalError, RetrievedChunk, SearchFilters, SearchQuery
 from codalado.router import (
     Executor,
     ExternalTier,
@@ -35,9 +40,11 @@ from codalado.router import (
     make_local_decide,
     route,
 )
+from codalado.search_eval import EvalCase, evaluate, parse_cases
 from codalado.security import secret_env_values
 from codalado.session import ChatSession
 from codalado.skills import SkillRegistry
+from codalado.sqlite_index import SqliteIndex
 from codalado.tool_loop import DEFAULT_MAX_TOOL_ROUNDS, TOOLS_SYSTEM_PROMPT, run_tool_loop
 from codalado.usage import Budget, SessionUsage
 
@@ -101,6 +108,24 @@ def _local_client(local: LocalModelConfig) -> ollama.OllamaClient:
         think=local.think,
         max_output_tokens=local.max_output_tokens,
     )
+
+
+def _embedder(config: Config) -> ollama.OllamaEmbedder | None:
+    """The configured local embedding model; ``None`` when semantic search is off."""
+    embedding = config.models.embedding
+    if embedding is None:
+        return None
+    return ollama.OllamaEmbedder(
+        embedding.model,
+        timeout=embedding.timeout_s,
+        batch_size=embedding.batch_size,
+        document_prefix=embedding.document_prefix,
+        query_prefix=embedding.query_prefix,
+    )
+
+
+def _retriever(workspace: Path, config: Config) -> HybridRetriever:
+    return HybridRetriever(SqliteIndex(workspace), _embedder(config))
 
 
 def _load_config_or_exit(ctx: typer.Context) -> LoadedConfig:
@@ -336,7 +361,9 @@ def chat(ctx: typer.Context) -> None:
     session = ChatSession(client)
     # Read-only project tools need a workspace; outside a git repository the chat has none.
     workspace = _optional_workspace()
-    registry = SkillRegistry(code_skills(workspace) if workspace is not None else [])
+    registry = SkillRegistry(
+        code_skills(workspace, _retriever(workspace, config)) if workspace is not None else []
+    )
     tool_rounds = DEFAULT_MAX_TOOL_ROUNDS if workspace is not None else 0
     decide = make_local_decide(client)
     gateway = _build_gateway(config, client)
@@ -582,7 +609,7 @@ def explain(
     workspace = _workspace_or_exit()
     path = _workspace_path(workspace, file)
     client = _local_client(local)
-    registry = SkillRegistry(code_skills(workspace))
+    registry = SkillRegistry(code_skills(workspace, _retriever(workspace, config)))
 
     explanation: CodeExplanation | None = None
     received = 0
@@ -648,17 +675,40 @@ def _files_or_exit(workspace: Path) -> list[str]:
 
 
 @index_app.command("build")
-def index_build() -> None:
-    """Index the repository's files for code search (no model, no network)."""
+def index_build(ctx: typer.Context) -> None:
+    """Index the repository's files for code search (local embedding model only, no network)."""
+    config = _load_config_or_exit(ctx).config
     workspace = _workspace_or_exit()
     files = _files_or_exit(workspace)
     now = datetime.now(UTC).isoformat(timespec="seconds")
+    embedder = _embedder(config)
     try:
-        stats = build_index(workspace, files, now=now)
-    except CodeIndexError as exc:
+        if embedder is None:
+            stats = build_index(workspace, files, SqliteIndex(workspace), now=now)
+        else:
+            with err_console.status(f"Indexing with {escape(embedder.model)}..."):
+                stats = build_index(
+                    workspace, files, SqliteIndex(workspace), now=now, embedder=embedder
+                )
+    except RetrievalError as exc:
         err_console.print(f"[red]Error:[/red] {escape(str(exc))}")
         raise typer.Exit(code=1) from exc
-    console.print(Text(f"Indexed {stats.files} files, {stats.chunks} chunks."))
+    console.print(
+        Text(
+            f"Indexed {stats.files} files, {stats.chunks} chunks (added {stats.added}, "
+            f"updated {stats.updated}, removed {stats.removed}, unchanged {stats.unchanged})."
+        )
+    )
+    if embedder is not None and stats.embedding_notice is None:
+        console.print(Text(f"Embedded {stats.embedded} chunks with {embedder.model}."))
+    if stats.embedding_notice is not None:
+        err_console.print(
+            Text(
+                f"Semantic vectors were not built ({stats.embedding_notice}); "
+                "keyword search still works.",
+                style="yellow",
+            )
+        )
     if stats.skipped:
         reasons = ", ".join(f"{reason}: {count}" for reason, count in sorted(stats.skipped.items()))
         console.print(Text(f"Skipped {reasons}."))
@@ -670,14 +720,16 @@ def index_status_command() -> None:
     workspace = _workspace_or_exit()
     files = _files_or_exit(workspace)
     try:
-        status = index_status(workspace, files)
-    except CodeIndexError as exc:
+        status = index_status(workspace, files, SqliteIndex(workspace))
+    except RetrievalError as exc:
         err_console.print(f"[red]Error:[/red] {escape(str(exc))}")
         raise typer.Exit(code=1) from exc
     if status is None:
         err_console.print("No code index yet: run `codalado index build`.", markup=False)
         raise typer.Exit(code=1)
     console.print(Text(f"{status.files} files, {status.chunks} chunks, built {status.built_at}."))
+    vectors = status.embedding_model or "none (keyword search only)"
+    console.print(Text(f"Vectors: {vectors}"))
     groups = (("Changed", status.changed), ("New", status.new), ("Missing", status.missing))
     for label, paths in groups:
         if paths:
@@ -688,31 +740,220 @@ def index_status_command() -> None:
 
 @app.command()
 def search(
+    ctx: typer.Context,
     query: Annotated[str, typer.Argument(help="What to look for, in words or identifiers.")],
     lexical: Annotated[
         bool, typer.Option("--lexical", help="Keyword search only (BM25), no model.")
     ] = False,
     k: Annotated[int, typer.Option("-k", min=1, max=50, help="Number of results.")] = 5,
 ) -> None:
-    """Search the local code index."""
+    """Search the local code index: keywords and meaning (local embedding model), fused."""
+    embedder = None
     if not lexical:
-        err_console.print(
-            "Vector search is not available yet; using lexical search.", markup=False
-        )
+        embedder = _embedder(_load_config_or_exit(ctx).config)
+        if embedder is None:
+            err_console.print(
+                "Semantic search is disabled in the config (models.embedding: null); "
+                "using keyword search only.",
+                markup=False,
+            )
     workspace = _workspace_or_exit()
     try:
-        hits = search_lexical(workspace, query, k=k)
-    except CodeIndexError as exc:
+        outcome = HybridRetriever(SqliteIndex(workspace), embedder).search_with_mode(
+            SearchQuery(query, top_k=k)
+        )
+    except (RetrievalError, ValueError) as exc:
         err_console.print(f"[red]Error:[/red] {escape(str(exc))}")
         raise typer.Exit(code=1) from exc
+    if outcome.notice is not None:
+        err_console.print(Text(outcome.notice, style="yellow"))
+    hits = outcome.chunks
     if not hits:
         console.print("No matches.", markup=False)
         return
     for hit in hits:
-        chunk = hit.chunk
+        meta = hit.metadata
         # Paths, symbols and code come from the project: untrusted, never markup.
-        line = Text(f"{chunk.path}:{chunk.start_line}-{chunk.end_line}", style="bold")
-        line.append(f"  {chunk.symbol or chunk.kind}  ({hit.score:.2f})")
+        line = Text(f"{meta.path}:{meta.start_line}-{meta.end_line}", style="bold")
+        line.append(f"  {meta.symbol or meta.kind}  ({hit.score:.4f})")
         console.print(line)
-        first = next((text for text in chunk.text.splitlines() if text.strip()), "")
+        first = next((text for text in hit.content.splitlines() if text.strip()), "")
         console.print(Text(f"    {first.strip()}"), overflow="ellipsis", no_wrap=True)
+
+
+def _print_grounded(result: GroundedResult) -> None:
+    answer = result.answer
+    # The answer and quotes are model output over project text: literal, never markup.
+    if answer.insufficient_evidence:
+        console.print(
+            Text("Insufficient evidence: the retrieved code does not answer this.", style="yellow")
+        )
+        console.print(Text(f"Model's note: {answer.answer}", style="dim"))
+    else:
+        console.print(Panel(Text(answer.answer), title="Answer", title_align="left"))
+    sent = {chunk.chunk_id: chunk for chunk in result.chunks}
+    for number, citation in enumerate(answer.citations, start=1):
+        meta = sent[citation.chunk_id].metadata
+        line = Text(f"[{number}] ", style="bold")
+        line.append(f"{meta.path}:{meta.start_line}-{meta.end_line}", style="bold")
+        line.append(f"  {meta.symbol or meta.kind}  ({citation.chunk_id})")
+        console.print(line)
+        console.print(Text(f"    “{' '.join(citation.quote.split())}”", style="dim"))
+    console.print(Text(f"Searched {len(result.chunks)} chunks.", style="dim"))
+
+
+def _grounded_json(result: GroundedResult) -> str:
+    cited = {citation.chunk_id for citation in result.answer.citations}
+    sources = [
+        {
+            "chunk_id": chunk.chunk_id,
+            "path": chunk.metadata.path,
+            "start_line": chunk.metadata.start_line,
+            "end_line": chunk.metadata.end_line,
+            "symbol": chunk.metadata.symbol,
+        }
+        for chunk in result.chunks
+        if chunk.chunk_id in cited
+    ]
+    return json.dumps({**result.answer.model_dump(), "sources": sources}, ensure_ascii=False)
+
+
+@app.command()
+def answer(
+    ctx: typer.Context,
+    question: Annotated[str, typer.Argument(help="Question about the project's code.")],
+    k: Annotated[int, typer.Option("-k", min=1, max=20, help="Chunks to retrieve.")] = 5,
+    path: Annotated[
+        str | None, typer.Option("--path", help="Only code under this directory or file.")
+    ] = None,
+    lexical: Annotated[
+        bool, typer.Option("--lexical", help="Keyword search only, no embedding model.")
+    ] = False,
+    as_json: Annotated[bool, typer.Option("--json", help="Print the answer as JSON.")] = False,
+) -> None:
+    """Answer a question from the project's code index, with citations checked by Codalado."""
+    if not question.strip():
+        raise typer.BadParameter("question must not be empty", param_hint="QUESTION")
+    try:
+        filters = SearchFilters(path_prefix=path)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc), param_hint="--path") from exc
+    config = _load_config_or_exit(ctx).config
+    workspace = _workspace_or_exit()
+    embedder = None if lexical else _embedder(config)
+    try:
+        outcome = HybridRetriever(SqliteIndex(workspace), embedder).search_with_mode(
+            SearchQuery(question, top_k=k, filters=filters)
+        )
+    except RetrievalError as exc:
+        err_console.print(f"[red]Error:[/red] {escape(str(exc))}")
+        raise typer.Exit(code=1) from exc
+    if outcome.notice is not None:
+        err_console.print(Text(outcome.notice, style="yellow"))
+
+    local = config.models.local
+    client = _local_client(local)
+    result: GroundedResult | None = None
+    try:
+        with err_console.status(f"Answering with {escape(local.model)}...") as status:
+            for event in answer_from_chunks(
+                client, question, outcome.chunks, language=config.output.language
+            ):
+                if isinstance(event, Retry):
+                    err_console.print(
+                        Text(f"Answer rejected (attempt {event.attempt}), asking the model to "
+                             f"fix it:\n{event.reason}", style="yellow")
+                    )
+                elif isinstance(event, Delta):
+                    status.update("Writing the answer...")
+                elif isinstance(event, Done):
+                    result = event.result
+    except KeyboardInterrupt:
+        err_console.print("[yellow]Request cancelled.[/yellow]")
+        raise typer.Exit(code=1) from None
+    except LLMError as exc:
+        err_console.print(Text(f"Local model error: {exc}", style="red"))
+        raise typer.Exit(code=1) from exc
+
+    if result is None:  # pragma: no cover - answer_from_chunks always ends with Done
+        raise typer.Exit(code=1)
+    if as_json:
+        console.print_json(_grounded_json(result))
+    else:
+        _print_grounded(result)
+
+
+bench_app = typer.Typer(help="Measure Codalado on fixed sets of cases.", no_args_is_help=True)
+app.add_typer(bench_app, name="bench")
+
+
+def _load_cases_or_exit(path: Path) -> list[EvalCase]:
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        return parse_cases(data)
+    except (OSError, UnicodeDecodeError, yaml.YAMLError, ValueError) as exc:
+        err_console.print(Text(f"Invalid case file {path}: {exc}", style="red"))
+        raise typer.Exit(code=1) from exc
+
+
+@bench_app.command("search")
+def bench_search(
+    ctx: typer.Context,
+    cases_file: Annotated[
+        Path, typer.Argument(help="YAML list of {query, path, symbol?, path_prefix?}.")
+    ],
+    k: Annotated[int, typer.Option("-k", min=1, max=50, help="Results that count.")] = 5,
+    as_json: Annotated[bool, typer.Option("--json", help="Print the scores as JSON.")] = False,
+) -> None:
+    """Recall@k and MRR@k of keyword, semantic and hybrid search on the current index."""
+    cases = _load_cases_or_exit(cases_file)
+    config = _load_config_or_exit(ctx).config
+    workspace = _workspace_or_exit()
+    index = SqliteIndex(workspace)
+    embedder = _embedder(config)
+    try:
+        stored = index.embedding_model()
+        if index.summary() is None:
+            raise RetrievalError("no code index yet: run `codalado index build`")
+        modes: list[tuple[str, Callable[[SearchQuery], list[RetrievedChunk]]]] = [
+            ("lexical", index.search)
+        ]
+        if embedder is not None and stored == embedder.model:
+            dense_embedder = embedder
+            modes.append(
+                ("dense", lambda q: index.dense_search(dense_embedder.embed_query(q.text), q))
+            )
+            modes.append(("hybrid", HybridRetriever(index, embedder).search))
+        else:
+            reason = (
+                "semantic search is disabled in the config"
+                if embedder is None
+                else f"the index has no vectors of {embedder.model}: run `codalado index build`"
+            )
+            err_console.print(Text(f"Measuring keyword search only ({reason}).", style="yellow"))
+        with err_console.status(f"Running {len(cases)} cases..."):
+            scores = [evaluate(mode, cases, search, k) for mode, search in modes]
+    except (RetrievalError, LLMError) as exc:
+        err_console.print(f"[red]Error:[/red] {escape(str(exc))}")
+        raise typer.Exit(code=1) from exc
+
+    model = stored if len(scores) > 1 else None
+    if as_json:
+        console.print_json(
+            json.dumps({"cases": len(cases), "embedding_model": model,
+                        "scores": [asdict(score) for score in scores]}, ensure_ascii=False)
+        )
+        return
+    title = f"Search quality: {len(cases)} cases, top {k}" + (f", vectors {model}" if model else "")
+    table = Table(title=title)
+    for column in ("Mode", f"recall@{k}", f"MRR@{k}", "avg ms"):
+        table.add_column(column)
+    for score in scores:
+        table.add_row(
+            score.mode, f"{score.recall:.2f}", f"{score.mrr:.2f}", f"{score.mean_latency_ms:.0f}"
+        )
+    console.print(table)
+    for score in scores:
+        if score.misses:
+            # Queries come from the case file: printed literally, never as markup.
+            console.print(Text(f"{score.mode} misses: {'; '.join(score.misses)}", style="dim"))

@@ -2,7 +2,7 @@
 
 A local-first AI coding assistant that routes everyday development tasks to a local LLM or deterministic tools and delegates complex requests to external LLMs when needed.
 
-**Project status:** MVP in development (`v0.1.0`). Implemented so far: `codalado doctor`, `codalado ask` (one question to the local model), `codalado chat` (interactive chat; every message is routed by the local model, complex tasks can go to an external model only through the External Gateway with a payload preview, cost estimate and explicit approval; history kept in memory), `codalado index build` / `index status` (a local index of the Git repository's files, Python chunked by syntax tree, other files by line windows; secret files and symlinks are skipped; no model or network), `codalado search --lexical` (keyword search over that index; semantic search is not implemented yet, so plain `search` falls back to it and says so) and reading `config.yaml`. The external path is covered by offline tests with mock clients and was checked end to end once against a real provider (Anthropic via LiteLLM); long answers are cut at the output limit and usually shown untranslated. The rest of this README describes the target design and CLI; other commands, installation steps, and features below are not yet implemented.
+**Project status:** MVP in development (`v0.1.0`). Implemented so far: `codalado doctor`, `codalado ask` (one question to the local model), `codalado chat` (interactive chat; every message is routed by the local model, complex tasks can go to an external model only through the External Gateway with a payload preview, cost estimate and explicit approval; history kept in memory), `codalado index build` / `index status` (a local SQLite index of the Git repository's files, Python chunked by syntax tree, Markdown by headings, other files by line windows; a rebuild re-processes only changed files and drops deleted ones; secret files and symlinks are skipped; no model or network), `codalado search` (keyword and semantic search over that index, fused with Reciprocal Rank Fusion; vectors come from a local Ollama embedding model, `nomic-embed-text` by default; without the model it falls back to keyword search and says so; `--lexical` uses keywords only), `codalado answer` (the local model answers a question from the retrieved code; every citation is checked by Codalado to name a retrieved chunk and quote it verbatim, and without evidence the answer says so instead of guessing) and reading `config.yaml`. The external path is covered by offline tests with mock clients and was checked end to end once against a real provider (Anthropic via LiteLLM); long answers are cut at the output limit and usually shown untranslated. The rest of this README describes the target design and CLI; other commands, installation steps, and features below are not yet implemented.
 
 ## Motivation
 
@@ -79,6 +79,7 @@ Prerequisites: uv (it installs Python 3.15 for Codalado, independent of your pro
 ```bash
 uv tool install git+https://github.com/amgSTRIDeR/Codalado
 ollama pull qwen3:8b
+ollama pull bge-m3             # semantic code search (optional)
 cd path/to/your/repo
 codalado doctor
 ```
@@ -94,6 +95,7 @@ git clone <repository-url>
 cd codalado
 uv sync --group dev
 ollama pull qwen3:8b
+ollama pull bge-m3             # semantic code search (optional)
 uv run codalado doctor
 ```
 
@@ -185,7 +187,7 @@ Run commands from the target Git repository once Codalado is installed and avail
 
 Implemented now: `doctor` (runtime, config, Ollama and local model checks), `ask` (local model only, no session
 context), `chat` (history kept in memory for the session; local answers stream), `explain FILE`, `index build|status`,
-`search --lexical` and the global `--config PATH` and `--verbose` options (`--verbose` logs each model request's
+`search [--lexical]`, `answer`, `bench search` and the global `--config PATH` and `--verbose` options (`--verbose` logs each model request's
 model, latency and token counts, never its content). The other commands are planned. In `chat`, each message is
 routed first:
 
@@ -204,7 +206,7 @@ routed first:
 `/usage` shows the session's external requests, tokens and cost; `/exit` or Ctrl-D leaves.
 
 `codalado explain FILE [--json]` explains one file of the current Git repository with the local model. The model
-may first look at other project code with `read_file` and `search_code` (lexical index: run `codalado index build`
+may first look at other project code with `read_file` and `search_code` (hybrid index: run `codalado index build`
 first), then answers with JSON constrained by a schema (summary, file kind, complexity, key points, symbols with
 line ranges, reasoning). The answer is validated against the file — every named symbol must occur in it and every
 line range must lie inside it — and an invalid answer is sent back with the errors for at most two corrections.
@@ -219,6 +221,8 @@ Secret and config files, symlinks and paths outside the repository are refused b
 | `codalado index build` | Build or update the local code index |
 | `codalado index status` | Show the index size and files changed since the last build |
 | `codalado search "where is the discount calculated"` | Search the codebase semantically |
+| `codalado answer "how is the discount calculated?"` | Answer from the code index with verified citations |
+| `codalado bench search bench/search-cases.yaml` | Measure recall@5 and MRR of keyword, semantic and hybrid search |
 | `codalado git status` | Show repository status |
 | `codalado git diff` | Show repository changes |
 | `codalado git commit-message` | Suggest a commit title from staged changes |

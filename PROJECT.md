@@ -41,10 +41,15 @@ External models never get direct shell or filesystem access.
   the skill registry with strict argument schemas and approval of mutating skills in `codalado.skills`, the
   command runner without shell or secrets in `codalado.runner`, the Python language pack and monorepo project
   roots in `codalado.languages`; no skills are registered or wired into the chat yet), the lexical part of the
-  code index (`docs/specs/04-code-index.md`: file selection through `git ls-files` in `codalado.git`, tree-sitter
-  chunking of Python and line windows in `codalado.chunking`, BM25 in `codalado.bm25`, storage in
-  `.codalado/index/` in `codalado.index`; `codalado index build|status` and `codalado search --lexical`;
-  embeddings, incremental updates and hybrid search are not implemented yet), code explanation and tool
+  code index (`docs/specs/04-code-index.md`, `docs/specs/06-hybrid-rag.md`: file selection through
+  `git ls-files` in `codalado.git`, tree-sitter chunking of Python, Markdown by headings and line windows
+  with contextual headers in `codalado.chunking`, incremental indexing by file SHA-256 in `codalado.index`
+  behind `IndexStorePort`/`RetrieverPort` (`codalado.retrieval_base`), SQLite FTS5 and vector storage
+  and search with metadata filters in `codalado.sqlite_index`, Ollama embeddings (`OllamaEmbedder`,
+  `models.embedding`) and RRF hybrid search with a lexical fallback in `codalado.hybrid`;
+  `codalado index build|status` and `codalado search [--lexical]`; grounded answers with code-verified
+  citations and abstention in `codalado.grounded` and `codalado answer`; recall@k/MRR evaluation in
+  `codalado.search_eval` and `codalado bench search` with cases in `bench/search-cases.yaml`), code explanation and tool
   calling (`docs/specs/05-code-explanation.md`: retries of transient errors, connect/read timeouts, `num_predict`
   and a request log in the adapters (`codalado.llm_base.call_with_retries`, `--verbose`); validated structured
   outputs with bounded corrections in `codalado.structured`; read-only `read_file`/`search_code` in
@@ -52,6 +57,20 @@ External models never get direct shell or filesystem access.
   with `CodeExplanation` in `codalado.explain`; local chat answers stream and may call the read-only tools inside a
   git repository) and offline test fixtures. The chat's external path is covered by offline tests with mock clients and was checked
   end to end against a real provider once (07.12.2026, see below).
+- Retrieval evaluation (17.12.2026): `codalado bench search bench/search-cases.yaml` on this repository
+  (1401 chunks, 30 cases), recall@5 / MRR@5: lexical 0.47 / 0.27; `nomic-embed-text` dense 0.53 / 0.39,
+  hybrid 0.53 / 0.40; `bge-m3` dense 0.63 / 0.40, hybrid 0.63 / 0.38. `bge-m3` became the default embedding
+  model (owner's decision). `tests/test_ollama_real.py -k embedding` passed on `bge-m3` (single run). Russian queries: at most 2 of 6 found. Details and limits:
+  `docs/specs/06-hybrid-rag.md`, "Evaluation". The English query
+  `codalado answer "where are secrets redacted before an external request?" --path src` answered with two
+  verified citations of `src/codalado/security.py` on the first attempt.
+- Hybrid RAG check (17.12.2026): `tests/test_ollama_real.py -k embedding` (`nomic-embed-text`) and
+  `tests/test_grounded_real.py` (`qwen3:8b`: verified citations; instructions inside a chunk not followed)
+  passed, single runs. `codalado index build` on this repository embedded 1355 chunks. A manual
+  `codalado answer` with a Russian question retrieved mostly tests (the English-centric embedding model and
+  keyword search do not match Russian wording) and abstained with a long general-knowledge text; that
+  exposed an unbounded abstention, now limited and sent back for correction. Retrieval quality is not
+  measured in that run (see "Retrieval evaluation" above).
 - Code explanation and chat tools check (09.12.2026): `tests/test_explain_real.py` and `tests/test_ollama_real.py`
   passed on `qwen3:8b`; manual runs of `codalado explain` and of the chat ("read this file") called `read_file`
   and gave a valid answer on the first attempt. Single runs, reliability not measured.
@@ -95,6 +114,7 @@ External models never get direct shell or filesystem access.
 | `docs/security/threat-model.md` | Threat model: trust boundaries, OWASP LLM Top 10 risks, lethal trifecta |
 | `docs/specs/` | Module specifications |
 | `pyproject.toml`, `uv.lock`, `Makefile`, `tests/` | Python project metadata, locked dependencies and local quality checks |
+| `bench/` | Fixed evaluation cases (`search-cases.yaml` for `codalado bench search`) |
 | `config.example.yaml` | Configuration template; a test checks it passes schema validation |
 | `.env.example` | Template for the local, git-ignored `.env` (API keys and models for `real_llm` tests) |
 | `.claude/settings.json`, `.github/hooks/rtk-rewrite.json` | RTK hooks for Claude Code and Copilot |
@@ -124,12 +144,15 @@ If documents disagree, the order of precedence is: the owner's decision in chat 
   Before switching, run `tests/test_ollama_real.py` with `CODALADO_TEST_MODEL=<model>`, and later the benchmark.
 - **Code processing:** `tree-sitter` with per-language grammars, through language packs (Python in the MVP;
   C# and JS/TS if time allows, otherwise v0.2; Rust later). See `MVP_PLAN.md` §8.
-- **Code index:** syntax-tree chunking via language packs (line windows for other files), embeddings via Ollama `/api/embed` (model candidates: `nomic-embed-text`, `all-minilm`),
-  NumPy for vector search, pure-Python BM25; stored as files in `.codalado/index/` (never committed).
+- **Code index:** syntax-tree chunking via language packs (line windows for other files), embeddings via Ollama `/api/embed` (default `bge-m3`, multilingual, chosen by `codalado bench search` on 17.12.2026 over `nomic-embed-text`),
+  a single SQLite file `.codalado/index/index.db` (never committed; stdlib `sqlite3`, no database server): FTS5 `bm25()`
+  for the lexical channel, vectors in BLOBs with cosine similarity inside the SQL query (owner's decision 16.12.2026,
+  homework 6; replaces `chunks.jsonl` and the planned `vectors.npy`). Day 13 steps: `MVP_PLAN.md` §3.
 - **MCP:** official Python SDK `mcp`, client only, stdio transport only.
 - **Tools:** Git, Ruff, pytest, Gitleaks, GitHub Actions (CI); Docker isolation is optional and not in the MVP.
-- Architecture: a **modular monolith**. The MVP has **no** web server, database (including vector databases),
-  RAG beyond the local repository index, multi-agent setup or agent frameworks.
+- Architecture: a **modular monolith**. The MVP has **no** web server, database server or vector database
+  (SQLite is used only as the code index file), RAG beyond the local repository index (documentation RAG is a
+  future idea, `PROJECT_PLAN.md` §8), multi-agent setup or agent frameworks.
 
 Add new dependencies only when genuinely needed, via `uv add`, with a short justification.
 
@@ -157,14 +180,16 @@ User/CLI → Orchestrator → Task Router ─┬─ Skill Engine (deterministic 
 | Usage Tracker | Pre-request token/cost estimation, actual usage after the request |
 
 Current layout: flat modules in `src/codalado/` (`cli.py`, `config.py`, `session.py`, `ollama.py`, `llm.py`, `llm_base.py`, `router.py`, `security.py`, `usage.py`, `gateway.py`, `prompt_processor.py`, `skills.py`, `workspace.py`, `languages.py`, `runner.py`, `git.py`, `chunking.py`, `bm25.py`, `index.py`, `events.py`, `structured.py`, `code_skills.py`, `tool_loop.py`,
-`explain.py`), tests in `tests/`, CLI entry point
+`explain.py`, `retrieval_base.py`, `sqlite_index.py`, `hybrid.py`, `grounded.py`, `search_eval.py`), tests in `tests/`, CLI entry point
 `codalado` declared in `pyproject.toml`. Splitting into `src/codalado/<module>/` packages is still only a suggestion.
 
 Layers ([ADR 0001](docs/adr/0001-architecture-and-ai-boundary.md)), enforced by import-linter (`make arch`):
-composition root (`__main__`, `cli`, `config`) → adapters (`git` → `ollama | llm | runner`) → domain
-(`explain` → `tool_loop | code_skills` → `gateway | index` →
-`router | session | usage | prompt_processor | skills | chunking | bm25 | structured` →
-`workspace | languages` → `security | events`) → ports (`llm_base`). Only `runner` starts processes (`git` goes through it). The domain reaches models only through the ports (`ChatClient`, injected `decide`) and never
+composition root (`__main__`, `cli`, `config`) → adapters (`git` → `ollama | llm | runner | sqlite_index`) → domain
+(`explain` → `tool_loop | code_skills` → `gateway | index | grounded` →
+`router | session | usage | prompt_processor | skills | chunking | bm25 | structured | hybrid | search_eval` →
+`workspace | languages` → `security | events`) → ports (`llm_base | retrieval_base`;
+[ADR 0002](docs/adr/0002-sqlite-code-index.md): the search index is reached only through `RetrieverPort`,
+and the domain never imports `sqlite3`). Only `runner` starts processes (`git` goes through it). The domain reaches models only through the ports (`ChatClient`, injected `decide`) and never
 imports LLM SDKs, `httpx`, Typer, Rich or YAML. **Add every new module to a layer in `[tool.importlinter]`**
 (`pyproject.toml`) in the same change; an unlisted module is not checked.
 
@@ -172,7 +197,7 @@ imports LLM SDKs, `httpx`, Typer, Rich or YAML. **Add every new module to a laye
 
 ```bash
 codalado doctor | chat | ask "..." | explain <file>
-codalado index build | index status | search "..." [--lexical]
+codalado index build | index status | search "..." [--lexical] | answer "..." | bench search CASES
 codalado mcp list
 codalado git status | git diff | git commit-message
 codalado lint | test
@@ -343,7 +368,7 @@ chat messages and files read by built-in tools are not compressed.
 
 ## 12. How agents should work on tasks
 
-1. Check `MVP_PLAN.md`: is the task within MVP scope? If not (persistent history, SQLite, IDE, vector DBs, remote/HTTP MCP, arbitrary shell,
+1. Check `MVP_PLAN.md`: is the task within MVP scope? If not (persistent history, SQLite beyond the code index, IDE, vector DBs, remote/HTTP MCP, arbitrary shell,
    auto-commits, etc.), do not implement it — propose deferring it.
 2. Follow the plan's order: working end-to-end functionality first, interface polish second.
 3. Write typed code (type hints, Pydantic models for external data and model responses), with clear errors and

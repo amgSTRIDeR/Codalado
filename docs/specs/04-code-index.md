@@ -79,6 +79,8 @@ def list_files(workspace: Path) -> list[str]: ...
   Methods of a class become their own chunks with the symbol `Class.method`; the rest of the class
   (header, docstring, attributes) is grouped into `class` chunks between them. Runs of other
   top-level statements and comments become `module` chunks.
+- Markdown files (`.md`, `.markdown`) are split by headings into `section` chunks (spec 06,
+  "Chunks and identity").
 - A file without a grammar, or one that tree-sitter parses with errors, is split into line
   windows of `WINDOW_LINES` (40) lines that overlap by `WINDOW_OVERLAP` (10).
 - A chunk longer than `MAX_CHUNK_LINES` (120) is split into consecutive pieces of at most that many
@@ -91,28 +93,27 @@ def list_files(workspace: Path) -> list[str]: ...
 - `tokenize`: words of letters, digits and `_` (any script, so Russian text works), lower-cased;
   an identifier also yields its parts split on `_` and `CamelCase` boundaries (`parseHTTPResponse`
   → `parse`, `http`, `response`). Tokens shorter than 2 characters are dropped.
-- A chunk's document is its path, symbol and text. Standard Okapi BM25; results with a positive
-  score only, best first, ties by index order.
+- A chunk's document is its contextual header (path, symbol, language) and text. Ranking is
+  SQLite FTS5 `bm25()` since ADR 0002 (spec 06, "Hybrid search"); the pure-Python BM25 was removed.
 
 ### Storage
 
-- `.codalado/index/chunks.jsonl` (one chunk per line) and `meta.json` (`schema_version`,
-  `built_at`, file → sha256 of its bytes, chunk count). Written to temporary files and renamed,
-  so a failed build leaves the old index intact.
-- Loading validates every line with Pydantic; a schema mismatch or a damaged file raises
-  `CodeIndexError` asking to rebuild. The BM25 model is rebuilt in memory for each search.
+- Since ADR 0002: one SQLite file `.codalado/index/index.db` (`codalado.sqlite_index`), see spec 06,
+  "Storage". The former `chunks.jsonl`/`meta.json` are no longer read; an old index directory is
+  ignored and can be deleted.
 - `.codalado/` is git-ignored; `is_forbidden_path` already keeps it out of the index itself.
 
 ### CLI
 
 - `codalado index build` and `codalado index status` work from any directory inside a Git
   repository (`git.toplevel`). `status` shows counts, build time and changed, new and missing files.
+- `codalado index build` reports added, updated, removed and unchanged files (spec 06).
 - `codalado search QUERY [--lexical] [-k N]` prints `path:start-end`, symbol and score. Until the
-  vector index exists (day 13), the search without `--lexical` is lexical too and says so.
+  vector index exists (step 13.3), the search without `--lexical` is lexical too and says so.
 - None of these commands calls a model or the network.
 
 ## Constraints
 
-- Domain modules (`chunking`, `bm25`, `index`) import no adapters, SDKs or CLI libraries;
+- Domain modules (`chunking`, `bm25`, `index`) import no adapters, SDKs, `sqlite3` or CLI libraries;
   `tree-sitter` is a pure parser. Only `git` and `runner` start processes.
 - Chunk text is untrusted: it is printed escaped and, later, passed to models as data.

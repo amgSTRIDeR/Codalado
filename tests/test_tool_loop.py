@@ -11,6 +11,7 @@ from codalado.code_skills import code_skills
 from codalado.events import Delta, ToolResult, ToolStart
 from codalado.llm_base import ChatChunk, ChatReply, ToolCall
 from codalado.skills import Skill, SkillRegistry, SkillResult
+from codalado.sqlite_index import SqliteIndex
 from codalado.tool_loop import (
     MAX_CALLS_PER_ROUND,
     run_tool_loop,
@@ -166,7 +167,7 @@ def test_invalid_arguments_are_refused_before_the_skill_runs() -> None:
 
 def test_path_traversal_is_refused_before_reading(tmp_path) -> None:
     (tmp_path / "a.py").write_text("x = 1\n")
-    registry = SkillRegistry(code_skills(tmp_path))
+    registry = SkillRegistry(code_skills(tmp_path, SqliteIndex(tmp_path)))
     client = FakeClient([[_call("read_file", path="../../etc/passwd")], "ok"])
 
     _run(run_tool_loop(client, MESSAGES, registry))

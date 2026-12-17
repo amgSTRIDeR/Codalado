@@ -1,0 +1,41 @@
+# Retrieval evaluation cases for this repository: `codalado bench search bench/search-cases.yaml`.
+# Each case: a query and where its answer lives (file, and optionally a symbol; `Cls` also
+# matches `Cls.method`). `path_prefix` is passed to the search as a pre-filter.
+# Groups: exact identifiers, English descriptions, Russian descriptions (code is in English).
+# tests/test_search_cases.py checks that every path and symbol exists.
+
+# Exact identifiers
+- {query: reciprocal_rank_fusion, path: src/codalado/hybrid.py, symbol: reciprocal_rank_fusion}
+- {query: is_forbidden_path, path: src/codalado/security.py, symbol: is_forbidden_path}
+- {query: resolve_in_workspace, path: src/codalado/workspace.py, symbol: resolve_in_workspace}
+- {query: citation_problems, path: src/codalado/grounded.py, symbol: citation_problems}
+- {query: OllamaEmbedder, path: src/codalado/ollama.py, symbol: OllamaEmbedder}
+- {query: dense_search, path: src/codalado/sqlite_index.py, symbol: SqliteIndex.dense_search}
+
+# English descriptions
+- {query: replace secret values with REDACTED, path: src/codalado/security.py, symbol: redact}
+- {query: find well-known API key formats in text, path: src/codalado/security.py, symbol: scan}
+- {query: remove API keys from the environment of a child process, path: src/codalado/security.py, symbol: without_secret_env}
+- {query: reject paths that escape the project through symlinks, path: src/codalado/workspace.py, symbol: resolve_in_workspace}
+- {query: run a command without a shell and with a timeout, path: src/codalado/runner.py, symbol: run_command}
+- {query: list tracked and untracked files of the git repository, path: src/codalado/git.py, symbol: list_files}
+- {query: split camelCase identifiers into words, path: src/codalado/bm25.py, symbol: tokenize}
+- {query: split markdown into sections by headings, path: src/codalado/chunking.py, symbol: _sections}
+- {query: escape the user query for full-text search, path: src/codalado/sqlite_index.py, symbol: _fts_query}
+- {query: re-chunk only files whose hash changed, path: src/codalado/index.py, symbol: build_index}
+- {query: fall back to keyword search when the embedding model is unavailable, path: src/codalado/hybrid.py, symbol: HybridRetriever}
+- {query: check the request cost against the session budget, path: src/codalado/usage.py, symbol: SessionUsage.check}
+- {query: ask the user to approve an external request, path: src/codalado/gateway.py, symbol: Gateway.send}
+- {query: decide whether a task goes to a skill or to the local or external model, path: src/codalado/router.py, symbol: route}
+- {query: send an invalid JSON answer back to the model for correction, path: src/codalado/structured.py, symbol: stream_structured}
+- {query: limit the number of tool call rounds, path: src/codalado/tool_loop.py, symbol: run_tool_loop}
+- {query: load and validate config.yaml, path: src/codalado/config.py, symbol: load_config}
+- {query: where are secrets redacted before an external request, path: src/codalado/security.py, symbol: redact, path_prefix: src}
+
+# Russian descriptions
+- {query: где маскируются секреты, path: src/codalado/security.py, symbol: redact}
+- {query: запуск команды без shell с таймаутом, path: src/codalado/runner.py, symbol: run_command}
+- {query: проверка цитат в ответе модели, path: src/codalado/grounded.py, symbol: citation_problems}
+- {query: объединение результатов двух поисков, path: src/codalado/hybrid.py, symbol: reciprocal_rank_fusion}
+- {query: подтверждение внешнего запроса пользователем, path: src/codalado/gateway.py, symbol: Gateway.send}
+- {query: перевод ответа на русский язык, path: src/codalado/prompt_processor.py, symbol: make_translator}

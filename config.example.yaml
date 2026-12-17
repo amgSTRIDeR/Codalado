@@ -11,6 +11,12 @@ models:
     think: false            # reasoning mode of thinking models; slower when true
     timeout_s: 120          # seconds per request, including a cold model load
     max_output_tokens: 4096 # Ollama num_predict: caps every answer (Ollama's default is unlimited)
+  embedding:                # local model for semantic code search; `embedding: null` turns it off
+    model: bge-m3           # must be pulled: ollama pull bge-m3; a change re-embeds the index
+    document_prefix: ""     # task prefixes; nomic-embed-text needs "search_document: " / "search_query: "
+    query_prefix: ""
+    batch_size: 32          # chunks per embedding request
+    timeout_s: 60
   external:                 # optional; without it, requests are never sent outside
     default: standard       # tier used when the router gives none; must have a model
     tiers:                  # the local model picks a tier, never a model name
