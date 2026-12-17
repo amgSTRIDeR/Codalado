@@ -2,7 +2,7 @@
 
 Run: ``uv run pytest -m real_llm --force-enable-socket tests/test_ollama_real.py``
 Model: ``CODALADO_TEST_MODEL`` (default ``qwen3:8b``); embedding model:
-``CODALADO_TEST_EMBED_MODEL`` (default ``nomic-embed-text``, with its task prefixes).
+``CODALADO_TEST_EMBED_MODEL`` (default ``bge-m3``) with the configured default prefixes.
 """
 
 import os
@@ -10,11 +10,13 @@ import os
 import pytest
 
 from codalado import ollama
+from codalado.config import DEFAULT_EMBEDDING_MODEL, EmbeddingConfig
 
 pytestmark = [pytest.mark.real_llm, pytest.mark.usefixtures("real_ollama")]
 
 MODEL = os.environ.get("CODALADO_TEST_MODEL", "qwen3:8b")
-EMBED_MODEL = os.environ.get("CODALADO_TEST_EMBED_MODEL", "nomic-embed-text")
+EMBED_MODEL = os.environ.get("CODALADO_TEST_EMBED_MODEL", DEFAULT_EMBEDDING_MODEL)
+EMBED_PREFIXES = EmbeddingConfig()
 WEATHER_TOOL = {
     "type": "function",
     "function": {
@@ -50,7 +52,9 @@ def test_model_returns_native_tool_call() -> None:
 
 def test_embedding_model_ranks_the_related_text_first() -> None:
     embedder = ollama.OllamaEmbedder(
-        EMBED_MODEL, document_prefix="search_document: ", query_prefix="search_query: "
+        EMBED_MODEL,
+        document_prefix=EMBED_PREFIXES.document_prefix,
+        query_prefix=EMBED_PREFIXES.query_prefix,
     )
     documents = [
         "def calculate_discount(total, rate):\n    return total * rate",

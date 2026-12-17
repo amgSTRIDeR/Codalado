@@ -57,13 +57,20 @@ External models never get direct shell or filesystem access.
   with `CodeExplanation` in `codalado.explain`; local chat answers stream and may call the read-only tools inside a
   git repository) and offline test fixtures. The chat's external path is covered by offline tests with mock clients and was checked
   end to end against a real provider once (07.12.2026, see below).
+- Retrieval evaluation (17.12.2026): `codalado bench search bench/search-cases.yaml` on this repository
+  (1401 chunks, 30 cases), recall@5 / MRR@5: lexical 0.47 / 0.27; `nomic-embed-text` dense 0.53 / 0.39,
+  hybrid 0.53 / 0.40; `bge-m3` dense 0.63 / 0.40, hybrid 0.63 / 0.38. `bge-m3` became the default embedding
+  model (owner's decision). `tests/test_ollama_real.py -k embedding` passed on `bge-m3` (single run). Russian queries: at most 2 of 6 found. Details and limits:
+  `docs/specs/06-hybrid-rag.md`, "Evaluation". The English query
+  `codalado answer "where are secrets redacted before an external request?" --path src` answered with two
+  verified citations of `src/codalado/security.py` on the first attempt.
 - Hybrid RAG check (17.12.2026): `tests/test_ollama_real.py -k embedding` (`nomic-embed-text`) and
   `tests/test_grounded_real.py` (`qwen3:8b`: verified citations; instructions inside a chunk not followed)
   passed, single runs. `codalado index build` on this repository embedded 1355 chunks. A manual
   `codalado answer` with a Russian question retrieved mostly tests (the English-centric embedding model and
   keyword search do not match Russian wording) and abstained with a long general-knowledge text; that
   exposed an unbounded abstention, now limited and sent back for correction. Retrieval quality is not
-  measured yet (day 13.5).
+  measured in that run (see "Retrieval evaluation" above).
 - Code explanation and chat tools check (09.12.2026): `tests/test_explain_real.py` and `tests/test_ollama_real.py`
   passed on `qwen3:8b`; manual runs of `codalado explain` and of the chat ("read this file") called `read_file`
   and gave a valid answer on the first attempt. Single runs, reliability not measured.
@@ -137,7 +144,7 @@ If documents disagree, the order of precedence is: the owner's decision in chat 
   Before switching, run `tests/test_ollama_real.py` with `CODALADO_TEST_MODEL=<model>`, and later the benchmark.
 - **Code processing:** `tree-sitter` with per-language grammars, through language packs (Python in the MVP;
   C# and JS/TS if time allows, otherwise v0.2; Rust later). See `MVP_PLAN.md` §8.
-- **Code index:** syntax-tree chunking via language packs (line windows for other files), embeddings via Ollama `/api/embed` (model candidates: `nomic-embed-text`, `all-minilm`),
+- **Code index:** syntax-tree chunking via language packs (line windows for other files), embeddings via Ollama `/api/embed` (default `bge-m3`, multilingual, chosen by `codalado bench search` on 17.12.2026 over `nomic-embed-text`),
   a single SQLite file `.codalado/index/index.db` (never committed; stdlib `sqlite3`, no database server): FTS5 `bm25()`
   for the lexical channel, vectors in BLOBs with cosine similarity inside the SQL query (owner's decision 16.12.2026,
   homework 6; replaces `chunks.jsonl` and the planned `vectors.npy`). Day 13 steps: `MVP_PLAN.md` §3.

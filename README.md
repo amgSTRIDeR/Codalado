@@ -79,7 +79,7 @@ Prerequisites: uv (it installs Python 3.15 for Codalado, independent of your pro
 ```bash
 uv tool install git+https://github.com/amgSTRIDeR/Codalado
 ollama pull qwen3:8b
-ollama pull nomic-embed-text   # semantic code search (optional)
+ollama pull bge-m3             # semantic code search (optional)
 cd path/to/your/repo
 codalado doctor
 ```
@@ -95,7 +95,7 @@ git clone <repository-url>
 cd codalado
 uv sync --group dev
 ollama pull qwen3:8b
-ollama pull nomic-embed-text   # semantic code search (optional)
+ollama pull bge-m3             # semantic code search (optional)
 uv run codalado doctor
 ```
 

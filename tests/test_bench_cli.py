@@ -47,7 +47,7 @@ def embed_api(ollama_api, fake_embedder):
     def reply(request: httpx.Request) -> httpx.Response:
         texts = json.loads(request.content)["input"]
         vectors = fake_embedder.embed_documents(texts)
-        return httpx.Response(200, json={"model": "nomic-embed-text", "embeddings": vectors})
+        return httpx.Response(200, json={"model": "bge-m3", "embeddings": vectors})
 
     return ollama_api.post("/api/embed").mock(side_effect=reply)
 
@@ -63,7 +63,7 @@ def test_bench_reports_every_mode(repo: Path, embed_api) -> None:
     assert "recall@5" in result.stdout
     assert "MRR@5" in result.stdout
     assert "3 cases" in result.stdout
-    assert "nomic-embed-text" in result.stdout
+    assert "bge-m3" in result.stdout
     assert "zebra unicorn" in result.stdout  # listed as a miss
 
 
@@ -80,7 +80,7 @@ def test_bench_json_has_the_scores(repo: Path, embed_api) -> None:
     assert lexical["ranks"][0] == 1
     assert lexical["recall"] == pytest.approx(2 / 3)
     assert lexical["misses"] == ["zebra unicorn"]
-    assert data["embedding_model"] == "nomic-embed-text"
+    assert data["embedding_model"] == "bge-m3"
 
 
 def test_bench_without_vectors_measures_keywords_only(repo: Path, embed_api) -> None:

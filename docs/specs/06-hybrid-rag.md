@@ -151,8 +151,9 @@ Implemented in `codalado.hybrid` (domain), `codalado.sqlite_index` and `codalado
 - **Embedding model:** `OllamaEmbedder` (`/api/embed`, `truncate=True`, batches of `batch_size`,
   retries of transient errors, a log line with model, text count and latency, never text) checks one
   finite vector per text, all of the same length. `embed_documents` and `embed_query` add the
-  configured task prefixes (`nomic-embed-text`: `search_document: ` / `search_query: `). Config:
-  `models.embedding` (default `nomic-embed-text`; `null` turns semantic search off).
+  configured task prefixes (none for `bge-m3`; `nomic-embed-text` needs `search_document: ` /
+  `search_query: `). Config: `models.embedding` (default `bge-m3`, chosen by the evaluation below;
+  `null` turns semantic search off).
 - **Vectors belong to one model:** the store records `embedding_model`. The indexer embeds the header
   and text of every new or changed chunk; if the index holds vectors of another model, or none, it
   re-embeds every file. `apply` with another model (or `None`) drops all stored vectors first. If the
@@ -222,10 +223,36 @@ Implemented in `codalado.search_eval` (domain) and `codalado bench search` (CLI)
 - `codalado bench search CASES [-k N] [--json]` measures `lexical`, `dense` (query vector only) and
   `hybrid` on the current index; without vectors of the configured model it measures `lexical` only
   and says why. It reads the index and calls only the local embedding model.
-- `bench/search-cases.yaml`: 29 cases on this repository — exact identifiers, English and Russian
+- `bench/search-cases.yaml`: 30 cases on this repository — exact identifiers, English and Russian
   descriptions; `tests/test_search_cases.py` checks that every path and symbol still exists.
 - Results are per index, embedding model and case set, not per code version; they are recorded
   with the date in `PROJECT.md`, never as general claims.
+
+**Results (17.12.2026, this repository, 104 files, 1401 chunks, 30 cases, top 5):**
+
+| Embedding model | Mode | recall@5 | MRR@5 | Mean latency |
+|---|---|---|---|---|
+| — | lexical | 0.47 | 0.27 | 1 ms |
+| `nomic-embed-text` | dense | 0.53 | 0.39 | 30 ms |
+| `nomic-embed-text` | hybrid | 0.53 | 0.40 | 30 ms |
+| `bge-m3` | dense | 0.63 | 0.40 | 123 ms |
+| `bge-m3` | hybrid | 0.63 | 0.38 | 34 ms |
+
+- `bge-m3` finds 19 of 30 cases against 16 of `nomic-embed-text`, including 2 of the 6 Russian
+  queries (none before), so it became the default embedding model (owner's decision 17.12.2026).
+- With `bge-m3`, hybrid matches dense on recall and ranks slightly lower (MRR 0.38 against 0.40,
+  about one case one place lower): on descriptions the lexical channel mostly returns unrelated
+  candidates, and equal-weight RRF lets them push the right chunk down. Hybrid stays the default:
+  it wins on exact identifiers and works when the embedding model is unavailable.
+- Most misses: Russian queries (4 of 6 still missed) and tests that outrank the code they test,
+  because they repeat its words.
+- One case is one thirtieth of recall; differences of 0.02–0.03 are within one case.
+- Mean latency covers the query embedding; the first query after a model change includes loading
+  the model into Ollama.
+
+**Not done, recorded as ideas (`PROJECT_PLAN.md` §8):** translating non-English queries into English
+before retrieval, a lower weight of the lexical channel in RRF, and ranking tests below the code they
+test. Tuning any of them on these 30 cases alone would fit the case set, so each needs a larger one.
 
 ## Constraints
 

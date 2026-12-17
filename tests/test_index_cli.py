@@ -38,7 +38,7 @@ def embed_api(ollama_api, fake_embedder):
     def reply(request: httpx.Request) -> httpx.Response:
         texts = json.loads(request.content)["input"]
         vectors = fake_embedder.embed_documents(texts)
-        return httpx.Response(200, json={"model": "nomic-embed-text", "embeddings": vectors})
+        return httpx.Response(200, json={"model": "bge-m3", "embeddings": vectors})
 
     return ollama_api.post("/api/embed").mock(side_effect=reply)
 
@@ -49,7 +49,7 @@ def test_index_build_reports_counts_and_skipped_files(repo: Path) -> None:
     assert result.exit_code == 0, result.output
     summary = "Indexed 2 files, 2 chunks (added 2, updated 0, removed 0, unchanged 0)."
     assert summary in result.output
-    assert "Embedded 2 chunks with nomic-embed-text." in result.output
+    assert "Embedded 2 chunks with bge-m3." in result.output
     assert "forbidden: 1" in result.output
     assert (repo / ".codalado" / "index" / "index.db").exists()
 
@@ -74,7 +74,7 @@ def test_index_status_before_and_after_build(repo: Path) -> None:
     assert "codalado index build" in before.output
     assert after.exit_code == 0, after.output
     assert "2 files, 2 chunks" in after.output
-    assert "Vectors: nomic-embed-text" in after.output
+    assert "Vectors: bge-m3" in after.output
     assert "Changed: shop/pricing.py" in after.output
 
 
@@ -98,7 +98,7 @@ def test_search_is_hybrid_when_the_index_has_vectors(repo: Path, embed_api) -> N
     assert "Semantic search is off" not in result.output
     assert "shop/pricing.py:1-2" in result.output
     sent = json.loads(embed_api.calls.last.request.content)["input"]
-    assert sent == ["search_query: discount"]
+    assert sent == ["discount"]  # bge-m3 uses no query prefix
 
 
 def test_lexical_search_never_calls_the_embedding_model(repo: Path, embed_api) -> None:
@@ -113,7 +113,7 @@ def test_lexical_search_never_calls_the_embedding_model(repo: Path, embed_api) -
 def test_index_build_without_the_embedding_model_stays_lexical(repo: Path, embed_api) -> None:
     embed_api.side_effect = None
     embed_api.return_value = httpx.Response(
-        404, json={"error": 'model "nomic-embed-text" not found, try pulling it first'}
+        404, json={"error": 'model "bge-m3" not found, try pulling it first'}
     )
 
     build = runner.invoke(app, ["index", "build"])
@@ -124,7 +124,7 @@ def test_index_build_without_the_embedding_model_stays_lexical(repo: Path, embed
     assert "not found" in build.output
     assert search.exit_code == 0, search.output
     assert "Semantic search is off" in search.output
-    assert "codalado index build" in search.output
+    assert "codalado index build" in " ".join(search.output.split())  # Rich wraps lines
     assert "shop/pricing.py:1-2" in search.output
 
 

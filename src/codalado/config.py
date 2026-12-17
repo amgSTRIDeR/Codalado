@@ -35,7 +35,8 @@ from codalado.router import DEFAULT_TIER, ExternalTier
 
 DEFAULT_CONFIG_PATH = Path("config.yaml")
 DEFAULT_LOCAL_MODEL = "qwen3:8b"
-DEFAULT_EMBEDDING_MODEL = "nomic-embed-text"
+# Multilingual; chosen over nomic-embed-text by `codalado bench search` (17.12.2026).
+DEFAULT_EMBEDDING_MODEL = "bge-m3"
 MAX_EMBED_BATCH_SIZE = 256
 # Thinking models count reasoning against this limit: on 07.12.2026 claude-haiku-5-5
 # spent 1539 of 2048 tokens on reasoning and cut or emptied the answer.
@@ -65,13 +66,13 @@ class EmbeddingConfig(_Strict):
     """The local Ollama model that embeds code chunks for semantic search.
 
     Changing the model makes the next ``codalado index build`` re-embed every file.
-    The prefixes are the model's task instructions (``nomic-embed-text`` needs them;
-    for a model without them, such as ``bge-m3``, set both to an empty string).
+    The prefixes are the model's task instructions: ``bge-m3`` uses none, while
+    ``nomic-embed-text`` needs ``search_document: `` and ``search_query: ``.
     """
 
     model: ModelName = DEFAULT_EMBEDDING_MODEL
-    document_prefix: str = "search_document: "
-    query_prefix: str = "search_query: "
+    document_prefix: str = ""
+    query_prefix: str = ""
     batch_size: Annotated[int, Field(ge=1, le=MAX_EMBED_BATCH_SIZE)] = DEFAULT_EMBED_BATCH_SIZE
     timeout_s: PositiveFloat = DEFAULT_EMBED_TIMEOUT_S
 
