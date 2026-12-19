@@ -68,16 +68,18 @@ layers = [
     "config",
     # Git queries run through the process adapter below.
     "git",
-    "ollama | llm | runner",
+    # The SQLite index adapter uses the domain indexer's safe index directory.
+    "ollama | llm | runner | sqlite_index",
     "explain",
     "tool_loop | code_skills",
-    "gateway | index",
-    "router | session | usage | prompt_processor | skills | chunking | bm25 | structured",
+    "gateway | index | grounded",
+    "router | session | usage | prompt_processor | skills | chunking | bm25 | structured | hybrid | search_eval",
     "workspace | languages",
     # Pure secret and path rules, shared by the whole domain and the adapters;
     # progress events of model runs.
     "security | events",
-    "llm_base",
+    # Ports: model clients and the search index, independent of each other.
+    "llm_base | retrieval_base",
 ]
 
 [[tool.importlinter.contracts]]
@@ -103,6 +105,10 @@ source_modules = [
     "codalado.tool_loop",
     "codalado.code_skills",
     "codalado.llm_base",
+    "codalado.retrieval_base",
+    "codalado.hybrid",
+    "codalado.grounded",
+    "codalado.search_eval",
 ]
 forbidden_modules = [
     "codalado.cli",
@@ -111,12 +117,15 @@ forbidden_modules = [
     "codalado.llm",
     "codalado.runner",
     "codalado.git",
+    "codalado.sqlite_index",
     "ollama",
     "litellm",
     "httpx",
     "typer",
     "rich",
     "yaml",
+    # Index storage stays behind RetrieverPort (homework 6, docs/specs/06-hybrid-rag.md).
+    "sqlite3",
 ]
 
 [tool.pytest.ini_options]

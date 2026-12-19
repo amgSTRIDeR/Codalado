@@ -13,7 +13,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from codalado.index import CodeIndexError, search_lexical
+from codalado.retrieval_base import RetrievalError, RetrieverPort, SearchQuery
 from codalado.security import is_forbidden_path
 from codalado.skills import Skill, SkillResult
 from codalado.workspace import WorkspaceError, resolve_in_workspace
@@ -103,29 +103,32 @@ def _read_file(workspace: Path, args: ReadFileArgs) -> SkillResult:
     return SkillResult(True, f"{header}\n{body}" if body else header)
 
 
-def _search_code(workspace: Path, args: SearchCodeArgs) -> SkillResult:
+def _search_code(retriever: RetrieverPort, args: SearchCodeArgs) -> SkillResult:
     try:
-        hits = search_lexical(workspace, args.query, args.k)
-    except CodeIndexError as error:
+        query = SearchQuery(args.query, top_k=args.k)
+    except ValueError as error:
+        return SkillResult(False, str(error))
+    try:
+        hits = retriever.search(query)
+    except RetrievalError as error:
         return SkillResult(False, str(error))
     if not hits:
         return SkillResult(True, "no matches")
     sections = []
     for hit in hits:
-        chunk = hit.chunk
+        meta = hit.metadata
         title = " ".join(
             part
-            for part in (f"{chunk.path}:{chunk.start_line}-{chunk.end_line}", chunk.kind,
-                         chunk.symbol)
+            for part in (f"{meta.path}:{meta.start_line}-{meta.end_line}", meta.kind, meta.symbol)
             if part
         )
-        snippet = _number(chunk.text.splitlines()[:_SNIPPET_LINES], chunk.start_line)
+        snippet = _number(hit.content.splitlines()[:_SNIPPET_LINES], meta.start_line)
         sections.append(f"{title}\n{snippet}")
     return SkillResult(True, "\n\n".join(sections))
 
 
-def code_skills(workspace: Path) -> list[Skill]:
-    """``read_file`` and ``search_code`` confined to ``workspace``; both read-only."""
+def code_skills(workspace: Path, retriever: RetrieverPort) -> list[Skill]:
+    """``read_file`` confined to ``workspace`` and ``search_code`` over ``retriever``; read-only."""
     return [
         Skill(
             name="read_file",
@@ -144,7 +147,7 @@ def code_skills(workspace: Path) -> list[Skill]:
                 "locations with the start of each matching function, class or block."
             ),
             args_model=SearchCodeArgs,
-            run=lambda args: _search_code(workspace, args),  # type: ignore[arg-type]
+            run=lambda args: _search_code(retriever, args),  # type: ignore[arg-type]
             read_only=True,
         ),
     ]

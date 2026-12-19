@@ -1,12 +1,16 @@
-"""Split a file into searchable chunks: syntax-tree definitions or line windows.
+"""Split a file into searchable chunks: syntax-tree definitions, Markdown sections or line windows.
 
 Domain layer: tree-sitter is a pure parser; no I/O. Line numbers are 1-based
-and inclusive. See docs/specs/04-code-index.md, "Chunking".
+and inclusive. See docs/specs/04-code-index.md, "Chunking", and
+docs/specs/06-hybrid-rag.md, "Chunks and identity".
 """
 
+import hashlib
+import re
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from functools import cache
+from pathlib import PurePosixPath
 
 from tree_sitter import Language, Node, Parser
 
@@ -15,6 +19,12 @@ from codalado.languages import LanguagePack, pack_for_file
 WINDOW_LINES = 40
 WINDOW_OVERLAP = 10
 MAX_CHUNK_LINES = 120
+# Long Markdown sections are cut into windows of MAX_CHUNK_LINES with ~12% overlap.
+MARKDOWN_OVERLAP = 15
+MARKDOWN_EXTENSIONS = (".md", ".markdown")
+MARKDOWN_LANGUAGE = "markdown"
+_HEADING = re.compile(r" {0,3}(#{1,3})[ \t]+(.*?)[ \t#]*$")
+_FENCE = re.compile(r" {0,3}(`{3,}|~{3,})")
 
 
 @dataclass(frozen=True)
@@ -22,8 +32,9 @@ class Chunk:
     path: str  # workspace-relative, POSIX
     start_line: int
     end_line: int
-    kind: str  # "function" | "class" | "module" | "window"
-    symbol: str | None  # "func", "Cls", "Cls.method"; None for module and window chunks
+    kind: str  # "function" | "class" | "module" | "section" | "window"
+    # "func", "Cls", "Cls.method"; a heading trail "A > B" for sections; None otherwise
+    symbol: str | None
     text: str  # untrusted project content
 
 
@@ -41,13 +52,21 @@ def chunk_file(path: str, text: str) -> list[Chunk]:
     lines = text.split("\n")
     pack = pack_for_file(path)
     spans: list[_Span] | None = None
-    if pack is not None and pack.grammar is not None:
+    if _is_markdown(path):
+        spans = [
+            piece
+            for span in _sections(lines)
+            for piece in _windows(
+                span.start, span.end, span.kind, span.symbol, MAX_CHUNK_LINES, MARKDOWN_OVERLAP
+            )
+        ]
+    elif pack is not None and pack.grammar is not None:
         tree = _parser(pack.grammar).parse(text.encode("utf-8"))
         if not tree.root_node.has_error:
             spans = list(_without_overlap(_walk(pack, tree.root_node.children, None, "module")))
     if spans is None:
         spans = list(_windows(0, len(lines) - 1, "window", None, WINDOW_LINES, WINDOW_OVERLAP))
-    else:
+    elif not _is_markdown(path):
         spans = [
             piece
             for span in spans
@@ -150,3 +169,62 @@ def _trim(span: _Span, lines: list[str]) -> _Span | None:
     while end >= start and not lines[end].strip():
         end -= 1
     return _Span(start, end, span.kind, span.symbol) if start <= end else None
+
+
+
+def chunk_language(path: str) -> str | None:
+    """The language pack's name, ``"markdown"`` for Markdown files, else ``None``."""
+    if _is_markdown(path):
+        return MARKDOWN_LANGUAGE
+    pack = pack_for_file(path)
+    return pack.name if pack is not None else None
+
+
+def context_header(chunk: Chunk) -> str:
+    """A short label that keeps a chunk meaningful on its own, e.g. for embeddings."""
+    parts = [f"File: {chunk.path}"]
+    if chunk.symbol is not None:
+        parts.append(f"{'Section' if chunk.kind == 'section' else 'Symbol'}: {chunk.symbol}")
+    language = chunk_language(chunk.path)
+    if language is not None and language != MARKDOWN_LANGUAGE:
+        parts.append(f"Language: {language}")
+    return "[" + " | ".join(parts) + "]"
+
+
+def chunk_id(chunk: Chunk) -> str:
+    """Stable while the chunk's path, lines and text stay the same."""
+    key = f"{chunk.path}\n{chunk.start_line}\n{chunk.end_line}\n{chunk.text}"
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
+
+
+def _is_markdown(path: str) -> bool:
+    return PurePosixPath(path).suffix.lower() in MARKDOWN_EXTENSIONS
+
+
+def _sections(lines: list[str]) -> Iterator[_Span]:
+    """Spans from one ATX heading (levels 1-3) to the next; text before the first is its own.
+
+    Headings inside fenced code blocks do not count.
+    """
+    trail: list[tuple[int, str]] = []  # (level, title) of the enclosing headings
+    start, symbol = 0, None
+    fence: str | None = None
+    for row, line in enumerate(lines):
+        fence_match = _FENCE.match(line)
+        if fence_match is not None:
+            marker = fence_match.group(1)
+            if fence is None:
+                fence = marker
+            elif marker[0] == fence[0] and len(marker) >= len(fence):
+                fence = None
+            continue
+        heading = _HEADING.fullmatch(line) if fence is None else None
+        if heading is None:
+            continue
+        if row > start:
+            yield _Span(start, row - 1, "section", symbol)
+        level = len(heading.group(1))
+        trail = [entry for entry in trail if entry[0] < level] + [(level, heading.group(2))]
+        start, symbol = row, " > ".join(title for _, title in trail)
+    if start < len(lines):
+        yield _Span(start, len(lines) - 1, "section", symbol)

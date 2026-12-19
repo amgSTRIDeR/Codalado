@@ -1,45 +1,51 @@
-"""Local code index: chunk the workspace's files, store them, search them.
+"""Local code index: decide what changed in the workspace and hand it to the index store.
 
-Domain layer: reads and writes files inside the workspace only; no processes,
-no network, no models (the caller passes the file list from ``git``).
-Forbidden files and symlinks never enter the index (hard security rule 9);
-stored chunk text is untrusted project content.
-See docs/specs/04-code-index.md.
+Domain layer: reads files inside the workspace only; no processes, no network, no
+models, no SQL (storage is behind ``IndexStorePort``, searching behind ``RetrieverPort``).
+The caller passes the file list from ``git``. Forbidden files and symlinks never enter
+the index (hard security rule 9); stored chunk text is untrusted project content.
+See docs/specs/04-code-index.md and docs/specs/06-hybrid-rag.md.
 """
 
 import hashlib
-import json
-import os
 from collections import Counter
-from collections.abc import Iterable
-from dataclasses import asdict, dataclass
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 
-from pydantic import BaseModel, ConfigDict, ValidationError
-
-from codalado.bm25 import BM25, tokenize
-from codalado.chunking import Chunk, chunk_file
-from codalado.security import is_forbidden_path
+from codalado.chunking import chunk_file, chunk_id, chunk_language, context_header
+from codalado.llm_base import EmbeddingPort, LLMError
+from codalado.retrieval_base import (
+    ChunkMetadata,
+    IndexedChunk,
+    IndexedDocument,
+    IndexStorePort,
+    RetrievalError,
+)
+from codalado.security import is_forbidden_path, redact
 from codalado.workspace import WorkspaceError, resolve_in_workspace
 
 INDEX_DIR = PurePosixPath(".codalado/index")
-SCHEMA_VERSION = 1
+SOURCE_CODE = "code"
 MAX_FILE_BYTES = 1024 * 1024
 _BINARY_PROBE_BYTES = 8192
-_CHUNKS = "chunks.jsonl"
-_META = "meta.json"
-_REBUILD = "run `codalado index build`"
 
 
-class CodeIndexError(Exception):
-    """The index is missing, damaged or outdated, or cannot be written safely."""
+class CodeIndexError(RetrievalError):
+    """The index location is unsafe or the index cannot be used."""
 
 
 @dataclass(frozen=True)
 class BuildStats:
-    files: int
-    chunks: int
+    files: int  # files in the index after the build
+    chunks: int  # chunks in the index after the build
+    added: int
+    updated: int
+    removed: int
+    unchanged: int  # files whose content did not change (they may still be re-embedded)
     skipped: dict[str, int]  # reason -> number of files
+    embedded: int = 0  # chunks that got a vector in this build
+    embedding_notice: str | None = None  # why vectors are missing, for the user
 
 
 @dataclass(frozen=True)
@@ -50,88 +56,11 @@ class IndexStatus:
     changed: list[str]
     new: list[str]
     missing: list[str]
+    embedding_model: str | None = None  # the model of the stored vectors, if any
 
 
-@dataclass(frozen=True)
-class SearchHit:
-    chunk: Chunk
-    score: float
-
-
-class _Strict(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-
-
-class _ChunkRecord(_Strict):
-    path: str
-    start_line: int
-    end_line: int
-    kind: str
-    symbol: str | None
-    text: str
-
-
-class _Meta(_Strict):
-    schema_version: int
-    built_at: str
-    files: dict[str, str]  # path -> sha256 of the bytes that were indexed
-    chunks: int
-
-
-def build_index(workspace: Path, files: Iterable[str], now: str) -> BuildStats:
-    """Chunk every eligible file and replace the stored index."""
-    index_dir = _index_dir(workspace, create=True)
-    skipped: Counter[str] = Counter()
-    hashes: dict[str, str] = {}
-    chunks: list[Chunk] = []
-    for path in sorted(set(files)):
-        source = _read_source(workspace, path)
-        if isinstance(source, str):
-            skipped[source] += 1
-            continue
-        data, text = source
-        hashes[path] = hashlib.sha256(data).hexdigest()
-        chunks.extend(chunk_file(path, text))
-    lines = "".join(json.dumps(asdict(chunk), ensure_ascii=False) + "\n" for chunk in chunks)
-    meta = _Meta(schema_version=SCHEMA_VERSION, built_at=now, files=hashes, chunks=len(chunks))
-    # Chunks first, meta last: meta's chunk count detects a build cut in between.
-    _write_atomically(index_dir / _CHUNKS, lines)
-    _write_atomically(index_dir / _META, meta.model_dump_json(indent=2) + "\n")
-    return BuildStats(files=len(hashes), chunks=len(chunks), skipped=dict(skipped))
-
-
-def index_status(workspace: Path, files: Iterable[str]) -> IndexStatus | None:
-    """The stored index compared with the current files; ``None`` if never built."""
-    index_dir = _index_dir(workspace, create=False)
-    if not (index_dir / _META).exists():
-        return None
-    meta = _load_meta(index_dir)
-    current: dict[str, str] = {}
-    for path in set(files):
-        source = _read_source(workspace, path)
-        if not isinstance(source, str):
-            current[path] = hashlib.sha256(source[0]).hexdigest()
-    return IndexStatus(
-        files=len(meta.files),
-        chunks=meta.chunks,
-        built_at=meta.built_at,
-        changed=sorted(p for p in current.keys() & meta.files if current[p] != meta.files[p]),
-        new=sorted(current.keys() - meta.files),
-        missing=sorted(meta.files.keys() - current),
-    )
-
-
-def search_lexical(workspace: Path, query: str, k: int = 5) -> list[SearchHit]:
-    """Best BM25 matches of ``query`` among the stored chunks; no model involved."""
-    chunks = _load_chunks(_index_dir(workspace, create=False))
-    terms = tokenize(query)
-    if not terms or not chunks:
-        return []
-    documents = [tokenize(f"{c.path} {c.symbol or ''} {c.text}") for c in chunks]
-    return [SearchHit(chunks[i], score) for i, score in BM25(documents).top(terms, k)]
-
-
-def _index_dir(workspace: Path, *, create: bool) -> Path:
+def index_dir(workspace: Path, *, create: bool) -> Path:
+    """The index directory inside ``workspace``; refuses a path through a symlink."""
     # resolve_in_workspace refuses .codalado (a forbidden path), so check the parts here.
     root = workspace.resolve(strict=True)
     current = root
@@ -142,6 +71,134 @@ def _index_dir(workspace: Path, *, create: bool) -> Path:
         if create:
             current.mkdir(exist_ok=True)
     return current
+
+
+def make_document(path: str, content_hash: str, text: str) -> IndexedDocument:
+    """The chunks of one file with their ids, headers and metadata."""
+    language = chunk_language(path)
+    chunks = tuple(
+        IndexedChunk(
+            chunk_id=chunk_id(chunk),
+            content=chunk.text,
+            metadata=ChunkMetadata(
+                path=chunk.path,
+                start_line=chunk.start_line,
+                end_line=chunk.end_line,
+                kind=chunk.kind,
+                symbol=chunk.symbol,
+                language=language,
+                source=SOURCE_CODE,
+                header=context_header(chunk),
+            ),
+        )
+        for chunk in chunk_file(path, text)
+    )
+    return IndexedDocument(path, content_hash, chunks)
+
+
+def build_index(
+    workspace: Path,
+    files: Iterable[str],
+    store: IndexStorePort,
+    now: str,
+    embedder: EmbeddingPort | None = None,
+) -> BuildStats:
+    """Bring the index in line with ``files``: only new and changed files are re-chunked.
+
+    Files that are gone, or no longer eligible, are removed from the index. The store
+    applies everything in one transaction, so a failed build keeps the previous index.
+
+    With ``embedder``, the new chunks get vectors (header and text). If the index holds
+    vectors of another model, or none, every file is re-embedded. If the model fails, the
+    build still succeeds without any vectors (lexical search keeps working) and says why.
+    """
+    summary = store.summary()
+    stored = dict(summary.documents) if summary is not None else {}
+    model = embedder.model if embedder is not None else None
+    reembed = embedder is not None and summary is not None and summary.embedding_model != model
+    skipped: Counter[str] = Counter()
+    current: set[str] = set()
+    upserts: list[IndexedDocument] = []
+    added = updated = 0
+    for path in sorted(set(files)):
+        source = _read_source(workspace, path)
+        if isinstance(source, str):
+            skipped[source] += 1
+            continue
+        data, text = source
+        current.add(path)
+        content_hash = hashlib.sha256(data).hexdigest()
+        if stored.get(path) == content_hash:
+            if reembed:
+                upserts.append(make_document(path, content_hash, text))
+            continue
+        if path in stored:
+            updated += 1
+        else:
+            added += 1
+        upserts.append(make_document(path, content_hash, text))
+    deletions = sorted(stored.keys() - current)
+    notice = None
+    if embedder is not None:
+        try:
+            upserts = _with_vectors(upserts, embedder)
+        except LLMError as error:
+            model = None
+            notice = f"embedding model {embedder.model} is unavailable: {redact(str(error))}"
+    store.apply(upserts=upserts, deletions=deletions, built_at=now, embedding_model=model)
+    after = store.summary()
+    return BuildStats(
+        files=len(after.documents) if after is not None else 0,
+        chunks=after.chunks if after is not None else 0,
+        added=added,
+        updated=updated,
+        removed=len(deletions),
+        unchanged=len(current) - added - updated,
+        skipped=dict(skipped),
+        embedded=sum(len(d.chunks) for d in upserts) if model is not None else 0,
+        embedding_notice=notice,
+    )
+
+
+def _with_vectors(
+    documents: Sequence[IndexedDocument], embedder: EmbeddingPort
+) -> list[IndexedDocument]:
+    """The documents with a vector on every chunk; raises ``LLMError``."""
+    texts = [
+        f"{chunk.metadata.header}\n{chunk.content}" for d in documents for chunk in d.chunks
+    ]
+    vectors = iter(embedder.embed_documents(texts) if texts else [])
+    try:
+        return [
+            replace(d, chunks=tuple(replace(c, vector=tuple(next(vectors))) for c in d.chunks))
+            for d in documents
+        ]
+    except StopIteration:
+        raise LLMError(f"{embedder.model} returned fewer vectors than texts") from None
+
+
+def index_status(
+    workspace: Path, files: Iterable[str], store: IndexStorePort
+) -> IndexStatus | None:
+    """The stored index compared with the current files; ``None`` if never built."""
+    summary = store.summary()
+    if summary is None:
+        return None
+    current: dict[str, str] = {}
+    for path in set(files):
+        source = _read_source(workspace, path)
+        if not isinstance(source, str):
+            current[path] = hashlib.sha256(source[0]).hexdigest()
+    stored = summary.documents
+    return IndexStatus(
+        files=len(stored),
+        chunks=summary.chunks,
+        built_at=summary.built_at,
+        changed=sorted(p for p in current.keys() & stored.keys() if current[p] != stored[p]),
+        new=sorted(current.keys() - stored.keys()),
+        missing=sorted(stored.keys() - current.keys()),
+        embedding_model=summary.embedding_model,
+    )
 
 
 def _read_source(workspace: Path, path: str) -> tuple[bytes, str] | str:
@@ -163,33 +220,3 @@ def _read_source(workspace: Path, path: str) -> tuple[bytes, str] | str:
         return data, data.decode("utf-8")
     except UnicodeDecodeError:
         return "not_utf8"
-
-
-def _write_atomically(target: Path, content: str) -> None:
-    temporary = target.with_name(target.name + ".tmp")
-    temporary.write_text(content, encoding="utf-8")
-    os.replace(temporary, target)
-
-
-def _load_meta(index_dir: Path) -> _Meta:
-    try:
-        meta = _Meta.model_validate_json((index_dir / _META).read_bytes())
-    except FileNotFoundError:
-        raise CodeIndexError(f"no code index yet: {_REBUILD}") from None
-    except ValidationError:
-        raise CodeIndexError(f"the code index is damaged: {_REBUILD}") from None
-    if meta.schema_version != SCHEMA_VERSION:
-        raise CodeIndexError(f"the code index format has changed: {_REBUILD}")
-    return meta
-
-
-def _load_chunks(index_dir: Path) -> list[Chunk]:
-    meta = _load_meta(index_dir)
-    try:
-        lines = (index_dir / _CHUNKS).read_text(encoding="utf-8").splitlines()
-        chunks = [Chunk(**_ChunkRecord.model_validate_json(line).model_dump()) for line in lines]
-    except (OSError, UnicodeDecodeError, ValidationError):
-        raise CodeIndexError(f"the code index is damaged: {_REBUILD}") from None
-    if len(chunks) != meta.chunks:
-        raise CodeIndexError(f"the code index is damaged: {_REBUILD}")
-    return chunks

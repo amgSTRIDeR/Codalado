@@ -1,7 +1,8 @@
 """Checks against a real Ollama daemon; deselected by default.
 
 Run: ``uv run pytest -m real_llm --force-enable-socket tests/test_ollama_real.py``
-Model: ``CODALADO_TEST_MODEL`` (default ``qwen3:8b``).
+Model: ``CODALADO_TEST_MODEL`` (default ``qwen3:8b``); embedding model:
+``CODALADO_TEST_EMBED_MODEL`` (default ``bge-m3``) with the configured default prefixes.
 """
 
 import os
@@ -9,10 +10,13 @@ import os
 import pytest
 
 from codalado import ollama
+from codalado.config import DEFAULT_EMBEDDING_MODEL, EmbeddingConfig
 
 pytestmark = [pytest.mark.real_llm, pytest.mark.usefixtures("real_ollama")]
 
 MODEL = os.environ.get("CODALADO_TEST_MODEL", "qwen3:8b")
+EMBED_MODEL = os.environ.get("CODALADO_TEST_EMBED_MODEL", DEFAULT_EMBEDDING_MODEL)
+EMBED_PREFIXES = EmbeddingConfig()
 WEATHER_TOOL = {
     "type": "function",
     "function": {
@@ -44,3 +48,23 @@ def test_model_returns_native_tool_call() -> None:
     assert reply.tool_calls, f"no native tool_calls; content={reply.content!r}"
     assert reply.tool_calls[0].name == "get_weather"
     assert "paris" in str(reply.tool_calls[0].arguments.get("city", "")).lower()
+
+
+def test_embedding_model_ranks_the_related_text_first() -> None:
+    embedder = ollama.OllamaEmbedder(
+        EMBED_MODEL,
+        document_prefix=EMBED_PREFIXES.document_prefix,
+        query_prefix=EMBED_PREFIXES.query_prefix,
+    )
+    documents = [
+        "def calculate_discount(total, rate):\n    return total * rate",
+        "def send_receipt(email):\n    smtp.send(email)",
+    ]
+
+    vectors = embedder.embed_documents(documents)
+    query = embedder.embed_query("where is the price reduction computed")
+
+    assert len(vectors) == 2
+    assert len(vectors[0]) == len(vectors[1]) == len(query) > 0
+    similarity = [sum(a * b for a, b in zip(query, v, strict=True)) for v in vectors]
+    assert similarity[0] > similarity[1]
