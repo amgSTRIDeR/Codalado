@@ -1,4 +1,4 @@
-"""Ports and state of the agent loop (homework 7, docs/plans/07-agent-mcp-server.md).
+"""Ports and state of the agent loop (homework 7, docs/specs/07-agent-and-mcp-server.md).
 
 ``ToolExecutorPort`` hides where tools come from (an MCP server, in-process code);
 the runner in ``codalado.agent`` drives a model through it. Tool problems are

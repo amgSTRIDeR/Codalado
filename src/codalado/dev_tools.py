@@ -1,4 +1,4 @@
-"""Developer tools served over MCP to the agent (homework 7, docs/plans/07-agent-mcp-server.md).
+"""Developer tools served over MCP to the agent (homework 7, docs/specs/07-agent-and-mcp-server.md).
 
 * ``search_code`` — hybrid search over the code index (keyword search when vectors are off);
 * ``read_symbol_context`` — a symbol or a line range of a project file, with line numbers;

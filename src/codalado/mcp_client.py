@@ -1,4 +1,4 @@
-"""``ToolExecutorPort`` over an MCP server (homework 7, docs/plans/07-agent-mcp-server.md).
+"""``ToolExecutorPort`` over an MCP server (homework 7, docs/specs/07-agent-and-mcp-server.md).
 
 The agent is synchronous and the MCP SDK is async: one client session lives in a
 background event loop (``anyio.from_thread.start_blocking_portal``) for the whole

@@ -7,7 +7,7 @@
 · **Tests:** `tests/test_agent_base.py`, `tests/test_agent.py`, `tests/test_dev_tools.py`,
 `tests/test_mcp_server.py`, `tests/test_mcp_client.py`, `tests/test_agent_cli.py`
 · **MVP plan:** days 18–19 (homework 7, track 3, branch `feature/agent-mcp-server`)
-· **Plan:** `docs/plans/07-agent-mcp-server.md`
+· **Decisions:** owner, 19.12.2026 (MCP server in the MVP; server annotations only tighten the policy)
 
 ## Purpose
 
@@ -19,6 +19,23 @@
 
 The chat and `codalado explain` keep their own tool loop (`tool_loop`, spec 05); moving them onto
 `AgentRunner` is a possible later step.
+
+## Homework 7 mapping
+
+Codalado keeps flat modules with layers enforced by import-linter instead of `domain/` and
+`application/` folders; the homework's names map as follows.
+
+| Homework | Codalado |
+|---|---|
+| Track | 3 (Developer Tooling / CLI agent) |
+| `LLMPort` | `StreamingChatClient` (`llm_base`), implemented by `OllamaClient` |
+| `ToolExecutorPort`, `AgentState`, `AgentResult`, `StopReason`, `ToolSpec` | `agent_base` (ports) |
+| `ToolResult` | `ToolCallResult` (`events.ToolResult` already exists) |
+| `AgentRunner` (application) | `agent` (domain layer) |
+| Tool logic | `dev_tools` (domain; reuses `code_skills`, `chunking`, `hybrid`, `security`) |
+| MCP server (`infrastructure/mcp`) | `mcp_server` (adapter), `codalado mcp serve` |
+| `McpToolExecutorAdapter` | `McpToolExecutor` in `mcp_client` (adapter) |
+| Hybrid RAG from homework 6 | `HybridRetriever` (`hybrid`) over `SqliteIndex` |
 
 ## Contracts
 
