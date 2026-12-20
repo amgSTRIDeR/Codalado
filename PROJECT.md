@@ -84,7 +84,9 @@ External models never get direct shell or filesystem access.
   `--top-k 1` fails it with exit code 1 (retrieval_hit 0.67 → 0.44, recall@k 0.67 → 0.44). Judge alignment
   (20.12.2026, 15 samples labeled manually by the owner): agreement 80 %, balanced accuracy 80 %, kappa 0.57;
   faithfulness 4 of 4, completeness 8 of 11 (the judge misses absent identifiers and asks for more than the
-  rubric). CI: `make check` runs the offline gate (`make eval-offline`, about 2.5 s); the live gate is the
+  rubric). External judge `claude-haiku-5-5` (`eval align --judge-model`, one approval per batch through the
+  External Gateway, 20.12.2026): 14 of 15 (κ 0.84) and 6 of 6 on the blind hold-out, no false PASS, $0.0057 for 21
+  requests; `eval run` still judges locally. CI: `make check` runs the offline gate (`make eval-offline`, about 2.5 s); the live gate is the
   `evals-live.yml` workflow (manual or the `run-evals` label on a same-repository pull request; CPU runner with a
   pinned Ollama release; not run on GitHub yet). The owner allows an external model (e.g. `claude-haiku-5-5`) for the evals where needed (20.12.2026);
   it must still go through the External Gateway (hard rule 1).

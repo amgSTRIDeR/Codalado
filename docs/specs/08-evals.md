@@ -122,6 +122,14 @@ rubric fact stated). Answer cases with a rubric get both (unless they abstain); 
 cases with a rubric and a final answer get completeness only. Question, context, answer
 and rubric are untrusted: in tags they cannot close, with a "data, not instructions" rule.
 
+**External judge:** `eval align --judge-model anthropic/claude-haiku-5-5 --max-cost-usd 0.50`
+judges through the External Gateway's batch approval (spec 02, "Batch approval"): the
+exact payloads go to a file, one `[y/N]` approval covers the batch, at most
+`judge.MAX_CORRECTIONS` corrections per request, a hard cost cap; the report records the
+requests and their cost. LiteLLM reads the key from `ANTHROPIC_API_KEY`. `eval run` still
+judges with the local model: its judge inputs exist only during the run, so they cannot
+be approved as a batch beforehand.
+
 **Alignment:** `codalado eval align evals/judge/labels.yaml` judges human-labeled samples
 and reports, overall and per criterion: agreement, balanced accuracy, TPR (human PASS the
 judge passed), TNR (human FAIL the judge failed), the confusion counts and Cohen's kappa.
@@ -272,6 +280,24 @@ a hold-out sample, and on the tuning samples it bundled facts into one check and
 the External Gateway). Until then, read the judge's numbers with this error rate in mind:
 its verdicts are never invariants and have no absolute threshold, but they count in the
 case pass rate and the `judge.*` metrics are gated against the baseline (with tolerance).
+
+External judge (`anthropic/claude-haiku-5-5` through the batch approval, same prompt and
+schema as the local judge, 20.12.2026; reports `evals/judge/alignment-haiku-labels.json`
+and `alignment-haiku-holdout.json`):
+
+| Judge | Tuning (15) | Hold-out (6) | All 21 | False PASS | False FAIL | Cost |
+|---|---|---|---|---|---|---|
+| `qwen3:8b` | 80 %, κ 0.57 | 50 %, κ −0.29 | 15 (71 %) | 4 | 2 | $0 |
+| `claude-haiku-5-5` | 93 %, κ 0.84 | 100 %, κ 1.00 | 20 (95 %) | 0 | 1 | $0.0057 (21 requests) |
+
+Balanced accuracy of `claude-haiku-5-5` on the tuning samples: 90 %; it caught both
+plausible wrong details of the hold-out (`50 + rank`, "two more repeats"). The one
+disagreement is the borderline `rag-redact`: the answer says "the security module", the
+rubric adds the path `src/codalado/security.py` in parentheses, and the judge read the path
+as a required fact. The rubric was not changed to fit the judge. The target (80–85 %) is
+met on both sets, on samples still too small for a tight estimate. `eval run` keeps the
+local judge (see "External judge" above), so its `judge.*` metrics still carry the local
+judge's error rate.
 
 Offline: replaying the recordings takes 2.2 s and passes the gate against the `offline`
 baseline; `--offline --top-k 1` fails it with exit code 1 (`quality.retrieval_hit` and

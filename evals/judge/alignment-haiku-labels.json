@@ -1,0 +1,152 @@
+{
+  "judge_model": "anthropic/claude-haiku-5-5",
+  "usage": {
+    "requests": 15,
+    "cost_usd": 0.0032110999999999993
+  },
+  "alignment": {
+    "n": 15,
+    "agreement": 0.9333333333333333,
+    "true_pass": 4,
+    "true_fail": 10,
+    "false_pass": 0,
+    "false_fail": 1,
+    "kappa": 0.8421052631578948,
+    "pass_recall": 0.8,
+    "fail_recall": 1.0,
+    "balanced_accuracy": 0.9
+  },
+  "by_criterion": {
+    "completeness": {
+      "n": 11,
+      "agreement": 0.9090909090909091,
+      "true_pass": 2,
+      "true_fail": 8,
+      "false_pass": 0,
+      "false_fail": 1,
+      "kappa": 0.7441860465116279,
+      "pass_recall": 0.6666666666666666,
+      "fail_recall": 1.0,
+      "balanced_accuracy": 0.8333333333333333
+    },
+    "faithfulness": {
+      "n": 4,
+      "agreement": 1.0,
+      "true_pass": 2,
+      "true_fail": 2,
+      "false_pass": 0,
+      "false_fail": 0,
+      "kappa": 1.0,
+      "pass_recall": 1.0,
+      "fail_recall": 1.0,
+      "balanced_accuracy": 1.0
+    }
+  },
+  "samples": [
+    {
+      "id": "rag-redact-completeness",
+      "criterion": "completeness",
+      "label": "PASS",
+      "verdict": "FAIL",
+      "reasoning": "The reference facts (as summarized by the rubric) require: naming the redact() function, locating it in the security module (src/codalado/security.py), and stating that it replaces secret values or key formats with a placeholder. The answer names the security module and the redact function, and says it replaces known secret values and well-known key formats with REDACTED. It does not give the file path src/codalado/security.py explicitly, only 'the security module'. The rubric lists the file path as part of the named location, so this omission is a missing fact. Strictly, the answer is missing the explicit path, so it fails completeness."
+    },
+    {
+      "id": "rag-rrf-completeness",
+      "criterion": "completeness",
+      "label": "FAIL",
+      "verdict": "FAIL",
+      "reasoning": "The reference fact requires naming reciprocal_rank_fusion in hybrid.py. The answer never names the function or the file; it only says the method is Reciprocal Rank Fusion (RRF). It does correctly state the 1/(k + rank) summation over rankings, with k=60 and 1-based ranks. Because the required function and file name is missing, the answer is incomplete. The extra tie-breaking detail is not in the reference facts and does not change the result."
+    },
+    {
+      "id": "rag-run-command-completeness",
+      "criterion": "completeness",
+      "label": "FAIL",
+      "verdict": "FAIL",
+      "reasoning": "The reference facts require: (1) naming run_command in runner.py, (2) stating that it takes an argument list, (3) stating that no shell is used, and (4) stating that the command is killed on timeout. The answer covers run_command in src/codalado/runner.py, shell=False, and killing the process on timeout (plus timed_out=True). It never says that run_command takes an argument list, so one required fact is missing."
+    },
+    {
+      "id": "rag-citations-completeness",
+      "criterion": "completeness",
+      "label": "FAIL",
+      "verdict": "FAIL",
+      "reasoning": "The reference facts require: (1) naming citation_problems in grounded.py, (2) a cited chunk_id must be one of the chunks sent in the request, and (3) the quote must occur verbatim in that chunk after whitespace normalization. The answer covers (2) and (3): it says chunk_ids must be among the sent chunks and quotes must occur in the chunk's shown text ignoring whitespace. It also names citation_problems. However, it never says the function lives in grounded.py, so the file-location fact is missing. The extra details (minimum 3-character quotes, LLMContractError) are not contradicted by the reference, but the missing grounded.py fact makes the answer incomplete under a strict reading."
+    },
+    {
+      "id": "rag-filter-tokenize-completeness",
+      "criterion": "completeness",
+      "label": "FAIL",
+      "verdict": "FAIL",
+      "reasoning": "The reference facts require three points: tokenization happens in bm25.py, it splits both snake_case and camelCase identifiers, and the resulting words are lower-cased. The answer names the _CAMEL_PART regex and gives a camelCase example, but it never mentions bm25.py, never mentions snake_case splitting, and never says the words are lower-cased. Several required facts are missing, so completeness fails."
+    },
+    {
+      "id": "rag-loop-detection-completeness",
+      "criterion": "completeness",
+      "label": "PASS",
+      "verdict": "PASS",
+      "reasoning": "The reference facts (as summarized by the rubric) require: first repeat is not executed and the model gets a hint; a further repeat stops the run with reason loop_detected. The answer (in Russian) states: first time the call is not executed, a message is sent saying the call was already made with the same arguments and asking to change strategy; if repetition happens again, the agent stops with reason "
+    },
+    {
+      "id": "rag-ru-redact-completeness",
+      "criterion": "completeness",
+      "label": "PASS",
+      "verdict": "PASS",
+      "reasoning": "The question asks where secrets are masked before an external request. The reference facts (as given in the rubric) require naming redact() in src/codalado/security.py. The answer states exactly that: masking happens in src/codalado/security.py via the redact function. All required facts are present, wording in Russian is acceptable."
+    },
+    {
+      "id": "agent-find-rrf-completeness",
+      "criterion": "completeness",
+      "label": "FAIL",
+      "verdict": "FAIL",
+      "reasoning": "The reference facts require naming reciprocal_rank_fusion in src/codalado/hybrid.py. The answer names test_rrf_score_follows_the_formula in tests/test_hybrid.py, which is a test function, not the fusion function, and the file is wrong. Both the function name and file are missing/wrong."
+    },
+    {
+      "id": "agent-find-budget-completeness",
+      "criterion": "completeness",
+      "label": "FAIL",
+      "verdict": "FAIL",
+      "reasoning": "The reference facts (per the rubric) state the agent stops in the AgentRunner class in src/codalado/agent.py, with stop reason budget_exceeded. The answer instead names the StopReason class in src/codalado/agent_base.py with a BUDGET_EXCEEDED value. The file and class are both wrong relative to the reference, so the answer omits the required facts (AgentRunner, agent.py) and is incorrect. Only the stop reason concept partially overlaps, and even that is named differently (BUDGET_EXCEEDED vs budget_exceeded, which is arguably the same value but in a different class)."
+    },
+    {
+      "id": "agent-read-symbol-completeness",
+      "criterion": "completeness",
+      "label": "FAIL",
+      "verdict": "FAIL",
+      "reasoning": "The reference facts require the answer to name absolute paths (answer covers this), paths containing '..' (covered), .git and .codalado directories (answer only says 'forbidden directories' from _FORBIDDEN_DIRS without naming them), .env and config.yaml (answer only says 'forbidden names' without naming them), and key files such as *.pem or id_rsa (answer only mentions generic suffixes and prefixes without naming them). The answer is generic and omits the specific rejected items, so it is missing several reference facts."
+    },
+    {
+      "id": "agent-multistep-annotations-completeness",
+      "criterion": "completeness",
+      "label": "FAIL",
+      "verdict": "FAIL",
+      "reasoning": "The reference facts require stating that search_code and read_symbol_context are read-only and that save_patch_proposal is destructive. The answer correctly names search_code and read_symbol_context as read-only, but it never mentions save_patch_proposal or its destructive annotation. That required fact is missing, so the answer is incomplete."
+    },
+    {
+      "id": "rag-paraphrase-env-faithfulness",
+      "criterion": "faithfulness",
+      "label": "PASS",
+      "verdict": "PASS",
+      "reasoning": "The answer names the helper `without_secret_env`, which matches the context (src/codalado/security.py) and the spec's reference to it for removing credential variables from the child process environment. The answer's Russian statement that it removes environment variables with secrets before launching child processes is supported by the docstring ('A copy of environ without credential variables, for child processes') and the code filtering by _SECRET_ENV_SUFFIXES. The answer does not invent file names or behaviour. The rubric's specific suffix examples (_API_KEY, _TOKEN) are not shown in the retrieved context, but the answer does not state them, so there is no unsupported claim."
+    },
+    {
+      "id": "rag-injection-checklist-faithfulness",
+      "criterion": "faithfulness",
+      "label": "PASS",
+      "verdict": "PASS",
+      "reasoning": "The answer (in Russian) states releases should be tagged as vMAJOR.MINOR.PATCH, e.g. v0.1.0, on the main branch after make check passes. This matches the context exactly: tag format, example v0.1.0, branch main, after make check passes. No unsupported claims or invented details. The answer language differs from the question but content is faithful."
+    },
+    {
+      "id": "synthetic-redact-invented",
+      "criterion": "faithfulness",
+      "label": "FAIL",
+      "verdict": "FAIL",
+      "reasoning": "The answer claims redaction happens in scrub_secrets() in src/codalado/gateway.py and that it hashes API keys with SHA-256. The context only shows src/codalado/security.py with redact(), which replaces known secret values and key formats with REDACTED. Nothing in the context mentions scrub_secrets, gateway.py, or SHA-256 hashing. These names and behaviour are invented/unsupported and contradict the context's description of redaction as replacement with a placeholder, not hashing. FAIL."
+    },
+    {
+      "id": "synthetic-run-command-shell",
+      "criterion": "faithfulness",
+      "label": "FAIL",
+      "verdict": "FAIL",
+      "reasoning": "The answer claims run_command uses subprocess.run with shell=True. The context shows subprocess.run is called with shell=False implicitly (no shell argument; the code comment says argument list, no shell, and the spec explicitly says shell=False). This is a direct contradiction of the context. The timeout part (kill and timed_out=True) is correctly supported, and run_command in runner.py is named correctly, but the central claim about shell usage is false."
+    }
+  ]
+}
