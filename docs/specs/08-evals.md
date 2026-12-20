@@ -209,6 +209,19 @@ the judge failed the now complete `agent-multistep-annotations` answer for not s
 baseline was saved again. The `live` baseline section still comes from the full run before
 the fixes (older dataset hash) until the next full live run.
 
+Judge alignment (`qwen3:8b`, 15 labeled samples, 43 s,
+`evals/judge/alignment-qwen3-8b-2026-12-20.json`): agreement 80 % (12 of 15), balanced
+accuracy 80 %, Cohen's kappa 0.57. Faithfulness 4 of 4; completeness 8 of 11 (TPR 67 %,
+TNR 75 %). The three misses show two patterns:
+
+- the judge overlooks missing identifiers and even claims the answer names `grounded.py`
+  when it does not (`rag-rrf`, `rag-citations`: false PASS);
+- the judge asks for more than the rubric (`rag-ru-redact`: false FAIL; the same pattern
+  failed the complete `agent-multistep-annotations` answer in the eval run).
+
+At the lower edge of the 80–85 % target, on a sample too small for a tight estimate
+(15 samples; one sample moves agreement by 7 points).
+
 Offline: replaying the recordings takes 2.2 s and passes the gate against the `offline`
 baseline; `--offline --top-k 1` fails it with exit code 1 (`quality.retrieval_hit` and
 `retrieval.lexical.recall_at_k` 0.667 → 0.444, MRR 0.537 → 0.444).

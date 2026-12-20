@@ -80,8 +80,10 @@ External models never get direct shell or filesystem access.
   grounded answers fail with `LLMContractError` because the model drops Markdown backticks when it quotes a
   Markdown chunk (e.g. `` `shell=False` `` quoted as `shell=False`) and repeats it after the correction; the
   Russian query misses retrieval. The offline replay (`offline` baseline, 2.2 s) passes the gate, and
-  `--top-k 1` fails it with exit code 1 (retrieval_hit 0.67 → 0.44, recall@k 0.67 → 0.44). Not done yet: judge
-  labels and alignment, the offline gate in `make check` and the CI workflows. The owner allows an external model (e.g. `claude-haiku-5-5`) for the evals where needed (20.12.2026);
+  `--top-k 1` fails it with exit code 1 (retrieval_hit 0.67 → 0.44, recall@k 0.67 → 0.44). Judge alignment
+  (20.12.2026, 15 samples labeled manually by the owner): agreement 80 %, balanced accuracy 80 %, kappa 0.57;
+  faithfulness 4 of 4, completeness 8 of 11 (the judge misses absent identifiers and asks for more than the
+  rubric). Not done yet: the offline gate in `make check` and the CI workflows. The owner allows an external model (e.g. `claude-haiku-5-5`) for the evals where needed (20.12.2026);
   it must still go through the External Gateway (hard rule 1).
 - Retrieval evaluation (17.12.2026): `codalado bench search bench/search-cases.yaml` on this repository
   (1401 chunks, 30 cases), recall@5 / MRR@5: lexical 0.47 / 0.27; `nomic-embed-text` dense 0.53 / 0.39,
