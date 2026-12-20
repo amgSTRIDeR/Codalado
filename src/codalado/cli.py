@@ -833,7 +833,11 @@ def _print_tool_call(record: ToolCallRecord, state: AgentState) -> None:
     if record.result.truncated:
         outcome += ", truncated"
     line.append(f"  → {outcome} · {state.total_tokens} tokens", style="dim")
-    console.print(line)
+    if not record.result.ok:
+        reason = " ".join(record.result.content.split())
+        line.append(f"\n    {reason[:119]}…" if len(reason) > 120 else f"\n    {reason}")
+    # Same stream as the spinner, so Rich clears its line before printing the step.
+    err_console.print(line)
 
 
 def _approve_tool_call(call: ToolCall) -> bool:

@@ -139,3 +139,24 @@ def test_a_model_error_is_reported(script) -> None:
 
     assert result.exit_code == 1
     assert "Ollama is not reachable" in result.output
+
+
+def test_steps_go_to_the_spinners_stream_and_the_answer_to_stdout(script) -> None:
+    # The spinner runs on stderr; a step printed elsewhere would share its line.
+    script([[ToolCall("search_code", {"query": "discount"})], "The discount is 20%."])
+
+    result = runner.invoke(app, ["agent", "what is the discount?"])
+
+    assert "Step 1: search_code" in result.stderr
+    assert "Step 1" not in result.stdout
+    assert "The discount is 20%." in result.stdout
+
+
+def test_a_failed_step_shows_the_start_of_its_reason(script) -> None:
+    bad_diff = "--- a/shop/cart.py\n+++ b/shop/cart.py\n@@ -1,2 +1,5 @@\n-x\n+y\n"
+    script([[ToolCall("save_patch_proposal", {"title": "t", "diff": bad_diff})], "Gave up."])
+
+    result = runner.invoke(app, ["agent", "patch it"], input="y\n")
+
+    assert "invalid_diff" in result.stderr
+    assert "hunk is shorter than its header says" in result.stderr
