@@ -73,7 +73,7 @@ layers = [
     "ollama | llm | runner | sqlite_index",
     "explain",
     "tool_loop | code_skills",
-    "gateway | index | grounded",
+    "gateway | index | grounded | agent",
     "router | session | usage | prompt_processor | skills | chunking | bm25 | structured | hybrid | search_eval",
     "workspace | languages",
     # Pure secret and path rules, shared by the whole domain and the adapters;
@@ -113,6 +113,7 @@ source_modules = [
     "codalado.grounded",
     "codalado.search_eval",
     "codalado.agent_base",
+    "codalado.agent",
 ]
 forbidden_modules = [
     "codalado.cli",
