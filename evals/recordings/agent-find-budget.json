@@ -34,13 +34,33 @@
     {
      "name": "search_code",
      "arguments": {
-      "kind": "class",
-      "query": "stop reason"
+      "kind": "function",
+      "query": "budget_exceeded"
      }
     }
    ],
    "usage": {
     "input_tokens": 1234,
+    "output_tokens": 25,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  },
+  {
+   "content": "",
+   "tool_calls": [
+    {
+     "name": "search_code",
+     "arguments": {
+      "kind": "function",
+      "query": "stop_reason"
+     }
+    }
+   ],
+   "usage": {
+    "input_tokens": 2344,
     "output_tokens": 24,
     "cost_usd": 0.0
    },
@@ -49,11 +69,11 @@
    "refusal": null
   },
   {
-   "content": "The agent stops when its token budget is exceeded in the `StopReason` class, which is defined in the file `src/codalado/agent_base.py`. This class includes the `BUDGET_EXCEEDED` value, indicating the reason for stopping due to exceeding the token budget.",
+   "content": "The agent stops in the `StopReason` class when its token budget is exceeded. This class is defined in the file `src/codalado/agent_base.py`. The specific stop reason for a budget exceeded scenario is `StopReason.BUDGET_EXCEEDED`.",
    "tool_calls": [],
    "usage": {
-    "input_tokens": 1920,
-    "output_tokens": 59,
+    "input_tokens": 3366,
+    "output_tokens": 54,
     "cost_usd": 0.0
    },
    "truncated": false,
@@ -64,11 +84,11 @@
  "judge_model": "qwen3:8b",
  "judge_replies": [
   {
-   "content": "{\n  \"reasoning\": \"The answer correctly identifies that the agent stops when its token budget is exceeded, but it incorrectly states that this is handled by the `StopReason` class in `src/codalado/agent_base.py`. According to the reference rubric, the correct file is `src/codalado/agent.py` and the class is `AgentRunner`, with the stop reason being `budget_exceeded`. The answer fails to mention the correct file and class and instead provides incorrect details.\",\n  \"verdict\": \"FAIL\"\n}",
+   "content": "{\n  \"reasoning\": \"The answer states that the agent stops in the `StopReason` class in the file `src/codalado/agent_base.py` with the specific stop reason `StopReason.BUDGET_EXCEEDED`. However, the reference facts indicate that the correct file is `src/codalado/agent.py` and the class is `AgentRunner` with the stop reason `budget_exceeded`. The answer is missing these correct details and includes incorrect information about the file and class names.\",\n  \"verdict\": \"FAIL\"\n}",
    "tool_calls": [],
    "usage": {
-    "input_tokens": 260,
-    "output_tokens": 112,
+    "input_tokens": 255,
+    "output_tokens": 113,
     "cost_usd": 0.0
    },
    "truncated": false,

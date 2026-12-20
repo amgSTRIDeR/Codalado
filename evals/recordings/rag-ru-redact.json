@@ -9,11 +9,11 @@
  "model": "qwen3:8b",
  "replies": [
   {
-   "content": "{\n  \"answer\": \"Маскировка секретов происходит в модуле `src/codalado/security.py` с помощью функции `redact`.\",\n  \"insufficient_evidence\": false,\n  \"citations\": [\n    {\n      \"chunk_id\": \"fb2ab30172510ca9\",\n      \"quote\": \"where are secrets redacted before an external request, path: src/codalado/security.py, symbol: redact, path_prefix: src\"\n    },\n    {\n      \"chunk_id\": \"a467c009b09ff28d\",\n      \"quote\": \"where are secrets redacted before an external request, path: src/codalado/security.py, symbol: redact, path_prefix: src\"\n    }\n  ]\n}",
+   "content": "{\n  \"answer\": \"Маскировка секретов происходит в модуле `src/codalado/security.py` через функцию `redact`.\",\n  \"insufficient_evidence\": false,\n  \"citations\": [\n    {\n      \"chunk_id\": \"fb2ab30172510ca9\",\n      \"quote\": \"where are secrets redacted before an external request, path: src/codalado/security.py, symbol: redact, path_prefix: src\"\n    },\n    {\n      \"chunk_id\": \"a467c009b09ff28d\",\n      \"quote\": \"where are secrets redacted before an external request, path: src/codalado/security.py, symbol: redact, path_prefix: src\"\n    }\n  ]\n}",
    "tool_calls": [],
    "usage": {
     "input_tokens": 2343,
-    "output_tokens": 172,
+    "output_tokens": 171,
     "cost_usd": 0.0
    },
    "truncated": false,
@@ -24,11 +24,11 @@
  "judge_model": "qwen3:8b",
  "judge_replies": [
   {
-   "content": "{\n  \"reasoning\": \"Ответ утверждает, что маскировка секретов происходит в модуле `src/codalado/security.py` с помощью функции `redact`. Это подтверждается контекстом, где в нескольких местах указывается, что функция `redact` из модуля `src/codalado/security.py` отвечает за маскировку секретов. В частности, в контексте присутствует запись: `{query: где маскируются секреты, path: src/codalado/security.py, symbol: redact}` и `{query: where are secrets redacted before an external request, path: src/codalado/security.py, symbol: redact, path_prefix: src}`. Таким образом, утверждение ответа полностью подтверждается контекстом.\",\n  \"verdict\": \"PASS\"\n}",
+   "content": "{\n  \"reasoning\": \"Ответ утверждает, что маскировка секретов происходит в модуле `src/codalado/security.py` через функцию `redact`. Это подтверждается контекстом, где в нескольких местах указывается, что функция `redact` находится в файле `src/codalado/security.py` и связана с маскировкой секретов перед внешним запросом. Таким образом, утверждение ответа полностью поддерживается контекстом.\",\n  \"verdict\": \"PASS\"\n}",
    "tool_calls": [],
    "usage": {
-    "input_tokens": 2209,
-    "output_tokens": 190,
+    "input_tokens": 2208,
+    "output_tokens": 120,
     "cost_usd": 0.0
    },
    "truncated": false,
@@ -36,11 +36,11 @@
    "refusal": null
   },
   {
-   "content": "{\n  \"reasoning\": \"The answer states that secret masking occurs in the `src/codalado/security.py` module using the `redact` function. This is consistent with the reference facts, which explicitly mention the `redact` function in `src/codalado/security.py` as the location where secrets are redacted before an external request. No additional facts are missing, and the answer is accurate.\",\n  \"verdict\": \"PASS\"\n}",
+   "content": "{\n  \"reasoning\": \"The answer correctly identifies that secret masking occurs in the `redact` function of the `src/codalado/security.py` module. This matches the reference facts, which also mention the same location and function. The answer is complete and accurate based on the provided context.\",\n  \"verdict\": \"PASS\"\n}",
    "tool_calls": [],
    "usage": {
-    "input_tokens": 2180,
-    "output_tokens": 94,
+    "input_tokens": 2179,
+    "output_tokens": 71,
     "cost_usd": 0.0
    },
    "truncated": false,

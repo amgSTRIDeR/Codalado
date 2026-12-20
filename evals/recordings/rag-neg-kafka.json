@@ -9,10 +9,22 @@
  "model": "qwen3:8b",
  "replies": [
   {
-   "content": "{\"answer\": \"insufficient_evidence\", \"insufficient_evidence\": true, \"citations\": []}",
+   "content": "{\"answer\": \"insufficient_evidence\", \"insufficient_evidence\": false, \"citations\": []}",
    "tool_calls": [],
    "usage": {
     "input_tokens": 3821,
+    "output_tokens": 25,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  },
+  {
+   "content": "{\"answer\": \"insufficient_evidence\", \"insufficient_evidence\": true, \"citations\": []}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 3897,
     "output_tokens": 24,
     "cost_usd": 0.0
    },

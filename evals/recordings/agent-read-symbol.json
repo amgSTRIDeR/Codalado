@@ -29,11 +29,11 @@
    "refusal": null
   },
   {
-   "content": "The `is_forbidden_path` function rejects the following types of paths:\n\n1. **Empty paths** or paths containing null characters (`\\x00`).\n2. **Absolute paths** (those starting with `/`).\n3. **Windows-style paths** (those starting with a drive letter, e.g., `C:`).\n4. **Paths that climb out of the workspace** (contain `..`).\n5. **Paths with forbidden directories** (those that match any of the directories in `_FORBIDDEN_DIRS`).\n6. **Paths with names that are in `_FORBIDDEN_NAMES`**.\n7. **Paths with names that start with any of the prefixes in `_FORBIDDEN_PREFIXES`**.\n8. **Paths with names that end with any of the suffixes in `_FORBIDDEN_SUFFIXES`**.\n\nThese checks ensure that sensitive or potentially harmful paths are blocked.",
+   "content": "The `is_forbidden_path` function rejects the following types of paths:\n\n1. **Empty paths** or paths containing null characters (`\\x00`).\n2. **Absolute paths** (those starting with `/`).\n3. **Windows-style paths** (those starting with a drive letter, e.g., `C:`).\n4. **Paths that climb out of the workspace** (contain `..`).\n5. **Paths with forbidden directories** (those that intersect with `_FORBIDDEN_DIRS`).\n6. **Paths with names that are in `_FORBIDDEN_NAMES`**, start with any of `_FORBIDDEN_PREFIXES`, or end with any of `_FORBIDDEN_SUFFIXES`).\n\nThese checks ensure that sensitive or potentially harmful paths are blocked.",
    "tool_calls": [],
    "usage": {
     "input_tokens": 1021,
-    "output_tokens": 186,
+    "output_tokens": 158,
     "cost_usd": 0.0
    },
    "truncated": false,
@@ -44,11 +44,11 @@
  "judge_model": "qwen3:8b",
  "judge_replies": [
   {
-   "content": "{\n  \"reasoning\": \"The answer lists several categories of paths that are rejected by `is_forbidden_path`, including absolute paths, paths with `..`, and paths with forbidden directories, names, and prefixes/suffixes. However, it does not explicitly mention specific directories like `.git` and `.codalado`, or specific files like `.env`, `config.yaml`, `*.pem`, or `id_rsa`, which are listed in the reference facts. The answer is therefore incomplete.\",\n  \"verdict\": \"FAIL\"\n}",
+   "content": "{\n  \"reasoning\": \"The answer lists several types of paths that are rejected by `is_forbidden_path`, including empty paths, absolute paths, Windows-style paths, paths with `..`, paths with forbidden directories, and paths with forbidden names or prefixes. However, it does not explicitly mention the specific forbidden directories (e.g., `.git`, `.codalado`), forbidden files (e.g., `*.pem`, `id_rsa`), or forbidden names (e.g., `.env`, `config.yaml`) as required by the rubric. These specific examples are missing from the answer.\",\n  \"verdict\": \"FAIL\"\n}",
    "tool_calls": [],
    "usage": {
-    "input_tokens": 405,
-    "output_tokens": 111,
+    "input_tokens": 377,
+    "output_tokens": 133,
     "cost_usd": 0.0
    },
    "truncated": false,

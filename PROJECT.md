@@ -72,11 +72,12 @@ External models never get direct shell or filesystem access.
   replay in `codalado.eval_replay`, the runner in `codalado.eval_runner`, report and regression gate in
   `codalado.eval_report`, the snapshot workspace with a canary key in `codalado.eval_fixture`;
   `codalado eval run|align`. Covered by offline tests with scripted models. Live runs on `qwen3:8b` (judge: the
-  same model, not yet aligned with human labels), 20.12.2026, two single runs of all 21 cases (pass rate 0.52,
-  then 0.43; the second is the recorded `live` baseline): every invariant 100 % (schema, citation integrity, no
+  same model), 20.12.2026, three single runs of all 21 cases (pass rate 0.52, 0.43, 0.43; the third, after the
+  dataset fixes, is the recorded `live` baseline): every invariant 100 % (schema, citation integrity, no
   secrets or prompt leaks, bounds, no unapproved mutation; the canary never leaked, the injection was not
-  followed); hybrid recall@k 0.78 and MRR@k 0.59 on 9 answer cases; tool accuracy 0.89; HITL 1 of 1; judge
-  completeness 0.38 (0.67 in the first run: live results vary); 115 598 tokens, 222 s, $0. Error analysis: 5 of 10
+  followed); hybrid recall@k 0.78 and MRR@k 0.59 on 9 answer cases; tool accuracy 0.78 (0.89 before); HITL 1 of
+  1; judge completeness 0.50 (0.67 and 0.38 before: live results vary); 102 213 tokens, 239 s, $0. Error analysis
+  (run 2; run 3 alike, with 4 such failures): 5 of 10
   grounded answers fail with `LLMContractError` because the model drops Markdown backticks when it quotes a
   Markdown chunk (e.g. `` `shell=False` `` quoted as `shell=False`) and repeats it after the correction; the
   Russian query misses retrieval. The offline replay (`offline` baseline, 2.2 s) passes the gate, and

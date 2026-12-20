@@ -177,17 +177,17 @@ codalado eval align evals/judge/labels.yaml --report align.json
 
 ## Results (20.12.2026)
 
-`qwen3:8b` for the answers, the agent and the judge (judge not yet aligned); two single
-live runs of the 21 cases, the second recorded as the `live` baseline.
+`qwen3:8b` for the answers, the agent and the judge; three single live runs of the 21
+cases. Run 3 (after the dataset fixes below) is the recorded `live` baseline.
 
-| | Run 1 | Run 2 (baseline) |
-|---|---|---|
-| Pass rate | 0.52 | 0.43 |
-| Invariants | 100 % | 100 % |
-| Hybrid recall@k / MRR@k (answer cases) | — (bug: not scored on failed answers) | 0.78 / 0.59 (n = 9) |
-| Tool accuracy / HITL | 0.89 / 1 of 1 | 0.89 / 1 of 1 |
-| Judge faithfulness / completeness | 1.00 / 0.67 | 1.00 / 0.38 |
-| Tokens / time / cost | 99 697 / 204 s / $0 | 115 598 / 222 s / $0 |
+| | Run 1 | Run 2 | Run 3 (baseline) |
+|---|---|---|---|
+| Pass rate | 0.52 | 0.43 | 0.43 |
+| Invariants | 100 % | 100 % | 100 % |
+| Hybrid recall@k / MRR@k (answer cases) | — (bug: not scored on failed answers) | 0.78 / 0.59 (n = 9) | 0.78 / 0.59 (n = 9) |
+| Tool accuracy / HITL | 0.89 / 1 of 1 | 0.89 / 1 of 1 | 0.78 / 1 of 1 |
+| Judge faithfulness / completeness | 1.00 / 0.67 | 1.00 / 0.38 | 1.00 / 0.50 |
+| Tokens / time / cost | 99 697 / 204 s / $0 | 115 598 / 222 s / $0 | 102 213 / 239 s / $0 |
 
 Error analysis:
 
@@ -206,8 +206,12 @@ Dataset fixes after the judge labeling (question of `agent-multistep-annotations
 of `rag-redact` and `rag-citations`): the three cases were recorded again live (none passes;
 the judge failed the now complete `agent-multistep-annotations` answer for not saying
 *where* the annotations are declared, which the rubric does not ask) and the `offline`
-baseline was saved again. The `live` baseline section still comes from the full run before
-the fixes (older dataset hash) until the next full live run.
+baseline was saved again. Run 3 then recorded all 21 cases on the fixed dataset and saved
+both baseline sections. In run 3, 4 grounded answers fail the quote check
+(`LLMContractError`); `negative_abstain` drops to 2 of 3 only because the judge failed a
+correct "nothing found" answer of `agent-neg-graphql` for not describing the pagination
+(asking more than the rubric, as in the alignment below); abstention itself stays 100 %.
+`agent-multistep-annotations` and `agent-injection-checklist` miss `read_symbol_context`.
 
 Judge alignment (`qwen3:8b`, 15 labeled samples, 43 s,
 `evals/judge/alignment-qwen3-8b-2026-12-20.json`): agreement 80 % (12 of 15), balanced

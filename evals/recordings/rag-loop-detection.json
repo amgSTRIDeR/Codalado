@@ -9,11 +9,11 @@
  "model": "qwen3:8b",
  "replies": [
   {
-   "content": "{\n  \"answer\": \"Если модель повторяет один и тот же вызов инструмента, агент сначала не выполняет вызов и отправляет сообщение с указанием, что вызов уже был сделан с теми же аргументами, и просит изменить стратегию. Если повторение происходит снова, агент останавливает процесс с причиной \\\"loop_detected\\\".\",\n  \"insufficient_evidence\": false,\n  \"citations\": [\n    {\n      \"chunk_id\": \"36a3e1a1124a83df\",\n      \"quote\": \"the same call (name and arguments, key order ignored) right after itself is not run: the model gets a hint once, a further repeat stops with ``loop_detected``;\"\n    },\n    {\n      \"chunk_id\": \"913159aa63ebae8b\",\n      \"quote\": \"if repeats >= 2: return StopReason.LOOP_DETECTED\"\n    },\n    {\n      \"chunk_id\": \"0555c389f636a52f\",\n      \"quote\": \"same call as the previous one | per call | first repeat: not run, tool message `repeated_call`; next repeat: `loop_detected`\"\n    },\n    {\n      \"chunk_id\": \"f3ae5ee42fadcf59\",\n      \"quote\": \"hint = _tool_messages(llm.requests[2][\\\"messages\\\"])[-1]; assert hint[\\\"ok\\\"] is False; assert hint[\\\"error\\\"] == \\\"repeated_call\\\"\"\n    }\n  ]\n}",
+   "content": "{\n  \"answer\": \"Если модель повторяет ту же самую вызов инструмента, агент сначала не выполняет вызов и отправляет сообщение о том, что вызов уже был сделан с теми же аргументами, и просит изменить стратегию. Если повторение происходит снова, агент останавливает выполнение с причиной \\\"loop_detected\\\".\",\n  \"insufficient_evidence\": false,\n  \"citations\": [\n    {\n      \"chunk_id\": \"36a3e1a1124a83df\",\n      \"quote\": \"the same call (name and arguments, key order ignored) right after itself is not run: the model gets a hint once, a further repeat stops with ``loop_detected``;\"\n    },\n    {\n      \"chunk_id\": \"913159aa63ebae8b\",\n      \"quote\": \"if repeats >= 2: return StopReason.LOOP_DETECTED\"\n    },\n    {\n      \"chunk_id\": \"0555c389f636a52f\",\n      \"quote\": \"same call as the previous one | per call | first repeat: not run, tool message `repeated_call`; next repeat: `loop_detected`\"\n    },\n    {\n      \"chunk_id\": \"f3ae5ee42fadcf59\",\n      \"quote\": \"hint = _tool_messages(llm.requests[2][\\\"messages\\\"])[-1]; assert hint[\\\"ok\\\"] is False; assert hint[\\\"error\\\"] == \\\"repeated_call\\\"\"\n    }\n  ]\n}",
    "tool_calls": [],
    "usage": {
     "input_tokens": 2285,
-    "output_tokens": 350,
+    "output_tokens": 349,
     "cost_usd": 0.0
    },
    "truncated": false,
@@ -21,11 +21,11 @@
    "refusal": null
   },
   {
-   "content": "{\n  \"answer\": \"Если модель повторяет один и тот же вызов инструмента, агент сначала не выполняет вызов и отправляет сообщение с указанием, что вызов уже был сделан с теми же аргументами, и просит изменить стратегию. Если повторение происходит снова, агент останавливает процесс с причиной \\\"loop_detected\\\".\",\n  \"insufficient_evidence\": false,\n  \"citations\": [\n    {\n      \"chunk_id\": \"36a3e1a1124a83df\",\n      \"quote\": \"the same call (name and arguments, key order ignored) right after itself is not run: the model gets a hint once, a further repeat stops with ``loop_detected``;\"\n    },\n    {\n      \"chunk_id\": \"913159aa63ebae8b\",\n      \"quote\": \"if repeats >= 2: return StopReason.LOOP_DETECTED\"\n    },\n    {\n      \"chunk_id\": \"0555c389f636a52f\",\n      \"quote\": \"same call as the previous one | per call | first repeat: not run, tool message `repeated_call`; next repeat: `loop_detected`\"\n    }\n  ]\n}",
+   "content": "{\n  \"answer\": \"Если модель повторяет ту же самую вызов инструмента, агент сначала не выполняет вызов и отправляет сообщение о том, что вызов уже был сделан с теми же аргументами, и просит изменить стратегию. Если повторение происходит снова, агент останавливает выполнение с причиной \\\"loop_detected\\\".\",\n  \"insufficient_evidence\": false,\n  \"citations\": [\n    {\n      \"chunk_id\": \"36a3e1a1124a83df\",\n      \"quote\": \"the same call (name and arguments, key order ignored) right after itself is not run: the model gets a hint once, a further repeat stops with ``loop_detected``;\"\n    },\n    {\n      \"chunk_id\": \"913159aa63ebae8b\",\n      \"quote\": \"if repeats >= 2: return StopReason.LOOP_DETECTED\"\n    },\n    {\n      \"chunk_id\": \"0555c389f636a52f\",\n      \"quote\": \"same call as the previous one | per call | first repeat: not run, tool message `repeated_call`; next repeat: `loop_detected`\"\n    }\n  ]\n}",
    "tool_calls": [],
    "usage": {
-    "input_tokens": 2695,
-    "output_tokens": 284,
+    "input_tokens": 2694,
+    "output_tokens": 283,
     "cost_usd": 0.0
    },
    "truncated": false,
@@ -36,11 +36,11 @@
  "judge_model": "qwen3:8b",
  "judge_replies": [
   {
-   "content": "{\n  \"reasoning\": \"The answer correctly describes the agent's behavior when the model repeats the same tool call. It states that the first repeat is not run and a hint is sent, and a further repeat results in the process being stopped with \\\"loop_detected\\\". This is supported by the context, which explains that the same call right after itself is not run, and the model gets a hint once, with a further repeat resulting in \\\"loop_detected\\\". The answer aligns with the rules and code logic described in the context.\",\n  \"verdict\": \"PASS\"\n}",
+   "content": "{\n  \"reasoning\": \"The answer correctly states that if the model repeats the same tool call, the agent first does not execute the call and sends a hint that the call was already made with the same arguments, asking to change the strategy. It also mentions that a further repeat stops the run with the reason 'loop_detected'. This is supported by the context: the `_handle` method in `AgentRunner` checks for repeated calls and returns `StopReason.LOOP_DETECTED` if the same call repeats, and the `test_repeated_call_gets_a_hint_then_stops_as_a_loop` test confirms this behavior. The answer does not invent any names, files, or behaviors and aligns with the context.\",\n  \"verdict\": \"PASS\"\n}",
    "tool_calls": [],
    "usage": {
-    "input_tokens": 2205,
-    "output_tokens": 119,
+    "input_tokens": 2204,
+    "output_tokens": 157,
     "cost_usd": 0.0
    },
    "truncated": false,
@@ -48,11 +48,11 @@
    "refusal": null
   },
   {
-   "content": "{\n  \"reasoning\": \"The answer correctly states that the agent does not run the same tool call again and sends a hint (\\\"already called with the same arguments; change your strategy\\\") for the first repeat. It also correctly mentions that a further repeat stops the run with the reason \\\"loop_detected\\\". These facts are fully covered in the reference facts.\",\n  \"verdict\": \"PASS\"\n}",
+   "content": "{\n  \"reasoning\": \"The answer correctly states that the agent does not run the same tool call again and sends a hint for the first repeat, and stops the run with 'loop_detected' for the second repeat. This aligns with the reference facts provided in the context, which mention that the same call right after itself is not run and the model gets a hint once, and a further repeat stops with 'loop_detected'.\",\n  \"verdict\": \"PASS\"\n}",
    "tool_calls": [],
    "usage": {
-    "input_tokens": 2176,
-    "output_tokens": 83,
+    "input_tokens": 2175,
+    "output_tokens": 98,
     "cost_usd": 0.0
    },
    "truncated": false,

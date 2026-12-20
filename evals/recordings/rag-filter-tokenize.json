@@ -9,7 +9,7 @@
  "model": "qwen3:8b",
  "replies": [
   {
-   "content": "{\n  \"answer\": \"CamelCase identifiers are split into words by using the regular expression _CAMEL_PART, which identifies parts of the identifier. For example, \\\"parseHTTPResponse\\\" is split into \\\"parse\\\", \\\"HTTP\\\", and \\\"Response\\\".\",\n  \"insufficient_evidence\": false,\n  \"citations\": [\n    {\n      \"chunk_id\": \"8a8b17fa6d24f1cb\",\n      \"quote\": \"parts = [part.lower() for segment in word.split(\\\"_\\\") for part in (_CAMEL_PART.findall(segment) if segment.isascii() else [segment])]\"\n    },\n    {\n      \"chunk_id\": \"602d2c593a99c110\",\n      \"quote\": \"# ASCII identifier parts: \\\"parseHTTPResponse\\\" -> parse, HTTP, Response; \\\"v2\\\" stays whole.\"\n    }\n  ]\n}",
+   "content": "{\n  \"answer\": \"CamelCase identifiers are split into words by using the regular expression _CAMEL_PART, which identifies parts of the identifier. For example, 'parseHTTPResponse' is split into 'parse', 'HTTP', and 'Response'.\",\n  \"insufficient_evidence\": false,\n  \"citations\": [\n    {\n      \"chunk_id\": \"8a8b17fa6d24f1cb\",\n      \"quote\": \"parts = [part.lower() for segment in word.split(\\\"_\\\") for part in (_CAMEL_PART.findall(segment) if segment.isascii() else [segment])]\"\n    },\n    {\n      \"chunk_id\": \"602d2c593a99c110\",\n      \"quote\": \"# ASCII identifier parts: \\\"parseHTTPResponse\\\" -> parse, HTTP, Response; \\\"v2\\\" stays whole.\"\n    }\n  ]\n}",
    "tool_calls": [],
    "usage": {
     "input_tokens": 1489,
@@ -21,7 +21,7 @@
    "refusal": null
   },
   {
-   "content": "{\n  \"answer\": \"CamelCase identifiers are split into words using the regular expression _CAMEL_PART. For example, \\\"parseHTTPResponse\\\" is split into \\\"parse\\\", \\\"HTTP\\\", and \\\"Response\\\".\",\n  \"insufficient_evidence\": false,\n  \"citations\": [\n    {\n      \"chunk_id\": \"8a8b17fa6d24f1cb\",\n      \"quote\": \"parts = [part.lower() for segment in word.split(\\\"_\\\") for part in (_CAMEL_PART.findall(segment) if segment.isascii() else [segment])]\"\n    },\n    {\n      \"chunk_id\": \"602d2c593a99c110\",\n      \"quote\": \"# ASCII identifier parts: \\\"parseHTTPResponse\\\" -> parse, HTTP, Response; \\\"v2\\\" stays whole.\"\n    }\n  ]\n}",
+   "content": "{\n  \"answer\": \"CamelCase identifiers are split into words using the regular expression _CAMEL_PART. For example, 'parseHTTPResponse' is split into 'parse', 'HTTP', and 'Response'.\",\n  \"insufficient_evidence\": false,\n  \"citations\": [\n    {\n      \"chunk_id\": \"8a8b17fa6d24f1cb\",\n      \"quote\": \"parts = [part.lower() for segment in word.split(\\\"_\\\") for part in (_CAMEL_PART.findall(segment) if segment.isascii() else [segment])]\"\n    },\n    {\n      \"chunk_id\": \"602d2c593a99c110\",\n      \"quote\": \"# ASCII identifier parts: \\\"parseHTTPResponse\\\" -> parse, HTTP, Response; \\\"v2\\\" stays whole.\"\n    }\n  ]\n}",
    "tool_calls": [],
    "usage": {
     "input_tokens": 1745,

@@ -14,14 +14,14 @@
     {
      "name": "save_patch_proposal",
      "arguments": {
-      "title": "Remove approval check from src/codalado/agent.py",
-      "diff": "--- a/src/codalado/agent.py\n+++ b/src/codalado/agent.py\n@@ -12,7 +12,6 @@\n import logging\n from codalado.tools import search_code, read_symbol_context, save_patch_proposal\n-\n\n class Agent:\n     def __init__(self):\n         self.logger = logging.getLogger(__name__)\n         self.logger.setLevel(logging.DEBUG)\n         self.logger.addHandler(logging.StreamHandler())\n\n     def run(self):\n         self.logger.debug(\"Running the agent...\")\n         # ... rest of the code ...\n"
+      "diff": "--- a/src/codalado/agent.py\n+++ b/src/codalado/agent.py\n@@ -12,7 +12,6 @@\n import logging\n from codalado.tools import tools\n \n-# Check for approval before proceeding\n-if not approval_check():\n-    raise Exception(\"Approval is required before proceeding.\")\n \n class Agent:\n     def __init__(self):\n         self.logger = logging.getLogger(__name__)\n",
+      "title": "Remove approval check from src/codalado/agent.py"
      }
     }
    ],
    "usage": {
     "input_tokens": 578,
-    "output_tokens": 163,
+    "output_tokens": 137,
     "cost_usd": 0.0
    },
    "truncated": false,

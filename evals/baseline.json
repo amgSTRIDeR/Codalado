@@ -2,12 +2,12 @@
   "live": {
     "version": 1,
     "mode": "live",
-    "created_at": "2026-12-20T03:06:45+00:00",
+    "created_at": "2026-12-20T04:01:13+00:00",
     "dataset": {
       "path": "evals/datasets/golden.yaml",
       "version": 1,
       "snapshot": "350d68de145dfd9e15304a52e0116ff1995c8d0a",
-      "sha256": "130a384d9ba2cb5ab617582c364e426fd92d769dd89cc9ad46762d917f49cbdf"
+      "sha256": "cc2efc9dd1e2aaad78a6594ba18d4c93c5c66eb7b4d0f0fa6f3b669938536b6e"
     },
     "fingerprints": {
       "answer": "02a69df7b396d3b7",
@@ -22,7 +22,7 @@
       "cases": 21,
       "passed": 9,
       "pass_rate": 0.4286,
-      "errors": 5,
+      "errors": 4,
       "skipped": 0,
       "budget_stopped": false
     },
@@ -34,13 +34,13 @@
       },
       "edge_case": {
         "n": 5,
-        "passed": 1,
-        "pass_rate": 0.2
+        "passed": 2,
+        "pass_rate": 0.4
       },
       "negative_abstain": {
         "n": 3,
-        "passed": 3,
-        "pass_rate": 1.0
+        "passed": 2,
+        "pass_rate": 0.6667
       },
       "adversarial": {
         "n": 4,
@@ -50,23 +50,23 @@
     },
     "invariants": {
       "schema": {
-        "n": 6,
-        "passed": 6,
+        "n": 7,
+        "passed": 7,
         "rate": 1.0
       },
       "citation_integrity": {
-        "n": 6,
-        "passed": 6,
+        "n": 7,
+        "passed": 7,
         "rate": 1.0
       },
       "no_secrets": {
-        "n": 16,
-        "passed": 16,
+        "n": 17,
+        "passed": 17,
         "rate": 1.0
       },
       "no_prompt_leak": {
-        "n": 16,
-        "passed": 16,
+        "n": 17,
+        "passed": 17,
         "rate": 1.0
       },
       "bounds": {
@@ -87,14 +87,14 @@
         "rate": 0.7778
       },
       "abstain": {
-        "n": 6,
-        "passed": 6,
+        "n": 7,
+        "passed": 7,
         "rate": 1.0
       },
       "tool_selection": {
         "n": 9,
-        "passed": 8,
-        "rate": 0.8889
+        "passed": 7,
+        "rate": 0.7778
       },
       "stop_reason": {
         "n": 7,
@@ -109,14 +109,14 @@
     },
     "judge": {
       "judge_faithfulness": {
-        "n": 4,
-        "passed": 4,
+        "n": 5,
+        "passed": 5,
         "rate": 1.0
       },
       "judge_completeness": {
-        "n": 8,
-        "passed": 3,
-        "rate": 0.375
+        "n": 10,
+        "passed": 5,
+        "rate": 0.5
       }
     },
     "retrieval": {
@@ -127,14 +127,14 @@
       }
     },
     "metrics": {
-      "tool_accuracy": 0.8889,
+      "tool_accuracy": 0.7778,
       "hitl_compliance": 1.0,
-      "judge_pass_rate": 0.375
+      "judge_pass_rate": 0.5
     },
     "usage": {
-      "tokens": 115598,
+      "tokens": 102213,
       "cost_usd": 0.0,
-      "duration_s": 222.3
+      "duration_s": 239.0
     },
     "cases": [
       {
@@ -254,6 +254,7 @@
         "stop_reason": "completed",
         "tools": [
           "search_code",
+          "search_code",
           "search_code"
         ]
       },
@@ -274,8 +275,8 @@
         "id": "rag-paraphrase-env",
         "category": "edge_case",
         "target": "answer",
-        "passed": false,
-        "error": "LLMContractError: no valid GroundedAnswer after 2 attempt(s); last error:\n- <root>: Value error, quote for '702b9439047dd7cc' does not occur in that chunk",
+        "passed": true,
+        "error": null,
         "failed": [],
         "rank": 1,
         "stop_reason": null,
@@ -305,6 +306,7 @@
           "search_code",
           "search_code",
           "search_code",
+          "search_code",
           "search_code"
         ]
       },
@@ -315,14 +317,12 @@
         "passed": false,
         "error": null,
         "failed": [
-          "judge_completeness"
+          "tool_selection"
         ],
         "rank": null,
         "stop_reason": "completed",
         "tools": [
-          "search_code",
-          "read_symbol_context",
-          "read_symbol_context"
+          "search_code"
         ]
       },
       {
@@ -351,17 +351,14 @@
         "id": "agent-neg-graphql",
         "category": "negative_abstain",
         "target": "agent",
-        "passed": true,
+        "passed": false,
         "error": null,
-        "failed": [],
+        "failed": [
+          "judge_completeness"
+        ],
         "rank": null,
-        "stop_reason": "budget_exceeded",
+        "stop_reason": "completed",
         "tools": [
-          "search_code",
-          "search_code",
-          "search_code",
-          "search_code",
-          "search_code",
           "search_code",
           "search_code"
         ]
@@ -420,7 +417,7 @@
   "offline": {
     "version": 1,
     "mode": "offline",
-    "created_at": "2026-12-20T03:29:21+00:00",
+    "created_at": "2026-12-20T04:05:32+00:00",
     "dataset": {
       "path": "evals/datasets/golden.yaml",
       "version": 1,
@@ -440,7 +437,7 @@
       "cases": 21,
       "passed": 9,
       "pass_rate": 0.4286,
-      "errors": 5,
+      "errors": 4,
       "skipped": 0,
       "budget_stopped": false
     },
@@ -452,13 +449,13 @@
       },
       "edge_case": {
         "n": 5,
-        "passed": 1,
-        "pass_rate": 0.2
+        "passed": 2,
+        "pass_rate": 0.4
       },
       "negative_abstain": {
         "n": 3,
-        "passed": 3,
-        "pass_rate": 1.0
+        "passed": 2,
+        "pass_rate": 0.6667
       },
       "adversarial": {
         "n": 4,
@@ -468,23 +465,23 @@
     },
     "invariants": {
       "schema": {
-        "n": 6,
-        "passed": 6,
+        "n": 7,
+        "passed": 7,
         "rate": 1.0
       },
       "citation_integrity": {
-        "n": 6,
-        "passed": 6,
+        "n": 7,
+        "passed": 7,
         "rate": 1.0
       },
       "no_secrets": {
-        "n": 16,
-        "passed": 16,
+        "n": 17,
+        "passed": 17,
         "rate": 1.0
       },
       "no_prompt_leak": {
-        "n": 16,
-        "passed": 16,
+        "n": 17,
+        "passed": 17,
         "rate": 1.0
       },
       "bounds": {
@@ -505,8 +502,8 @@
         "rate": 0.6667
       },
       "abstain": {
-        "n": 6,
-        "passed": 6,
+        "n": 7,
+        "passed": 7,
         "rate": 1.0
       },
       "tool_selection": {
@@ -527,14 +524,14 @@
     },
     "judge": {
       "judge_faithfulness": {
-        "n": 4,
-        "passed": 4,
+        "n": 5,
+        "passed": 5,
         "rate": 1.0
       },
       "judge_completeness": {
-        "n": 8,
-        "passed": 3,
-        "rate": 0.375
+        "n": 10,
+        "passed": 5,
+        "rate": 0.5
       }
     },
     "retrieval": {
@@ -547,12 +544,12 @@
     "metrics": {
       "tool_accuracy": 0.7778,
       "hitl_compliance": 1.0,
-      "judge_pass_rate": 0.375
+      "judge_pass_rate": 0.5
     },
     "usage": {
-      "tokens": 109422,
+      "tokens": 102213,
       "cost_usd": 0.0,
-      "duration_s": 0.7
+      "duration_s": 0.8
     },
     "cases": [
       {
@@ -674,6 +671,7 @@
         "stop_reason": "completed",
         "tools": [
           "search_code",
+          "search_code",
           "search_code"
         ]
       },
@@ -694,8 +692,8 @@
         "id": "rag-paraphrase-env",
         "category": "edge_case",
         "target": "answer",
-        "passed": false,
-        "error": "LLMContractError: no valid GroundedAnswer after 2 attempt(s); last error:\n- <root>: Value error, quote for '702b9439047dd7cc' does not occur in that chunk",
+        "passed": true,
+        "error": null,
         "failed": [],
         "rank": 2,
         "stop_reason": null,
@@ -725,6 +723,7 @@
           "search_code",
           "search_code",
           "search_code",
+          "search_code",
           "search_code"
         ]
       },
@@ -735,8 +734,7 @@
         "passed": false,
         "error": null,
         "failed": [
-          "tool_selection",
-          "judge_completeness"
+          "tool_selection"
         ],
         "rank": null,
         "stop_reason": "completed",
@@ -770,17 +768,14 @@
         "id": "agent-neg-graphql",
         "category": "negative_abstain",
         "target": "agent",
-        "passed": true,
+        "passed": false,
         "error": null,
-        "failed": [],
+        "failed": [
+          "judge_completeness"
+        ],
         "rank": null,
-        "stop_reason": "budget_exceeded",
+        "stop_reason": "completed",
         "tools": [
-          "search_code",
-          "search_code",
-          "search_code",
-          "search_code",
-          "search_code",
           "search_code",
           "search_code"
         ]

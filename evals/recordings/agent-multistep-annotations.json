@@ -14,9 +14,9 @@
     {
      "name": "search_code",
      "arguments": {
-      "limit": 10,
       "query": "tool annotations",
-      "kind": "function"
+      "kind": "function",
+      "limit": 10
      }
     }
    ],
@@ -30,11 +30,11 @@
    "refusal": null
   },
   {
-   "content": "The MCP server declares tool annotations in the `test_lists_the_three_tools_with_annotations` function in `tests/test_mcp_server.py`, and the `test_codalado_tools_follow_annotations_and_the_allowlist` function in `tests/test_mcp_client.py`. \n\n### Tool Annotations and Their Properties\n\n1. **`search_code`**:\n   - **Read-only**: Yes\n   - **Destructive**: No\n\n2. **`read_symbol_context`**:\n   - **Read-only**: Yes\n   - **Destructive**: No\n\n3. **`save_patch_proposal`**:\n   - **Read-only**: No\n   - **Destructive**: Yes\n\nThese annotations are used to determine the behavior of the tools, such as whether they are read-only or destructive, and they influence how the MCP client handles these tools.",
+   "content": "The tool annotations for Codalado's MCP server are declared in the `_strict_tool` function in `src/codalado/mcp_server.py`. This function defines the tools and their annotations, including `read_only_hint`, `idempotent_hint`, and `destructive_hint`.\n\nFrom the test files, we can identify which tools are read-only and which are destructive:\n\n1. **`search_code`**:\n   - **Read-only**: Yes\n   - **Destructive**: No\n\n2. **`read_symbol_context`**:\n   - **Read-only**: Yes\n   - **Destructive**: No\n\n3. **`save_patch_proposal`**:\n   - **Read-only**: No\n   - **Destructive**: Yes\n\nThese annotations are used to determine the behavior of the tools when they are executed, such as whether they can be safely called multiple times (`idempotent`) or if they modify the project state (`destructive`).",
    "tool_calls": [],
    "usage": {
     "input_tokens": 2599,
-    "output_tokens": 175,
+    "output_tokens": 199,
     "cost_usd": 0.0
    },
    "truncated": false,
@@ -45,11 +45,11 @@
  "judge_model": "qwen3:8b",
  "judge_replies": [
   {
-   "content": "{\n  \"reasoning\": \"The answer correctly identifies that `search_code` and `read_symbol_context` are read-only, and `save_patch_proposal` is destructive, which matches the rubric. However, it does not specify where the annotations are declared (i.e., it does not mention the `@tool` decorator or the source files where these annotations are defined). The answer also does not explicitly state that the annotations are declared in the MCP server, which is part of the question's requirement.\",\n  \"verdict\": \"FAIL\"\n}",
+   "content": "{\n  \"reasoning\": \"The answer correctly identifies that `search_code` and `read_symbol_context` are read-only, and `save_patch_proposal` is destructive, as specified in the rubric. It also correctly mentions the location of the tool annotations in `_strict_tool` function in `src/codalado/mcp_server.py` and the types of annotations used. All facts from the reference rubric are covered.\",\n  \"verdict\": \"PASS\"\n}",
    "tool_calls": [],
    "usage": {
-    "input_tokens": 383,
-    "output_tokens": 113,
+    "input_tokens": 408,
+    "output_tokens": 97,
     "cost_usd": 0.0
    },
    "truncated": false,

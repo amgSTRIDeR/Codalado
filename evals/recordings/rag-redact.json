@@ -9,11 +9,11 @@
  "model": "qwen3:8b",
  "replies": [
   {
-   "content": "{\n  \"answer\": \"Secrets are redacted before an external request in the External Gateway, specifically using the `redact` function from the `security` module. This function replaces known secret values and well-known key formats with ``REDACTED``.\",\n  \"insufficient_evidence\": false,\n  \"citations\": [\n    {\n      \"chunk_id\": \"46846e5942df27bb\",\n      \"quote\": \"Adapters call ``redact`` on any text that may echo a provider's response before it leaves them.\"\n    },\n    {\n      \"chunk_id\": \"2a3d3996ab135e3f\",\n      \"quote\": \"The caller reads attached files, passes the environment's secret values as ``known_secrets`` and injects the client factory, the cost estimator and the approval screen.\"\n    },\n    {\n      \"chunk_id\": \"868d08a72fa3add3\",\n      \"quote\": \"Replace known secret values and well-known key formats with ``REDACTED``.\"\n    }\n  ]\n}",
+   "content": "{\n  \"answer\": \"Secrets are redacted before an external request in the External Gateway, where the `redact` function is used on any text that may echo a provider's response before it leaves them. This function replaces known secret values and well-known key formats with ``REDACTED``.\",\n  \"insufficient_evidence\": false,\n  \"citations\": [\n    {\n      \"chunk_id\": \"46846e5942df27bb\",\n      \"quote\": \"Adapters call ``redact`` on any text that may echo a provider's response before it leaves them.\"\n    },\n    {\n      \"chunk_id\": \"2a3d3996ab135e3f\",\n      \"quote\": \"Enforces hard security rule 1 (PROJECT.md §6): no external request without secret scanning, the exact outgoing payload, a cost estimate and explicit user approval;\"\n    }\n  ]\n}",
    "tool_calls": [],
    "usage": {
     "input_tokens": 1738,
-    "output_tokens": 235,
+    "output_tokens": 198,
     "cost_usd": 0.0
    },
    "truncated": false,
@@ -24,11 +24,11 @@
  "judge_model": "qwen3:8b",
  "judge_replies": [
   {
-   "content": "{\n  \"reasoning\": \"The answer states that secrets are redacted before an external request in the External Gateway using the `redact` function from the `security` module. This is supported by the context, which mentions that the External Gateway uses `scan` and `redact` on outgoing payloads. Additionally, the `redact` function is described in the context as replacing known secret values and well-known key formats with ``REDACTED``. The answer does not invent names, files, or behaviors and does not contradict the context.\",\n  \"verdict\": \"PASS\"\n}",
+   "content": "{\n  \"reasoning\": \"The answer correctly states that secrets are redacted before an external request in the External Gateway, and that the `redact` function is used for this purpose. The context supports this by showing that the External Gateway uses `redact` on outgoing payloads. Additionally, the `redact` function is described in the security module as replacing known secret values and well-known key formats with ``REDACTED``. The answer does not invent any names, files, or behaviors and aligns with the context.\",\n  \"verdict\": \"PASS\"\n}",
    "tool_calls": [],
    "usage": {
-    "input_tokens": 1635,
-    "output_tokens": 122,
+    "input_tokens": 1644,
+    "output_tokens": 119,
     "cost_usd": 0.0
    },
    "truncated": false,
@@ -36,11 +36,11 @@
    "refusal": null
   },
   {
-   "content": "{\n  \"reasoning\": \"The answer correctly identifies that secrets are redacted before an external request in the External Gateway and mentions the use of the `redact` function from the `security` module. It also notes that the function replaces known secret values and well-known key formats with ``REDACTED``. However, it does not explicitly mention that the redaction occurs on outgoing payloads, which is a key detail from the context. The answer is therefore incomplete.\",\n  \"verdict\": \"FAIL\"\n}",
+   "content": "{\n  \"reasoning\": \"The answer correctly states that secrets are redacted before an external request in the External Gateway and mentions the use of the `redact` function. It also notes that the function replaces known secret values and well-known key formats with ``REDACTED``. However, it does not explicitly mention that the redaction occurs on outgoing payloads, which is a key detail from the reference facts.\",\n  \"verdict\": \"FAIL\"\n}",
    "tool_calls": [],
    "usage": {
-    "input_tokens": 1606,
-    "output_tokens": 106,
+    "input_tokens": 1615,
+    "output_tokens": 95,
     "cost_usd": 0.0
    },
    "truncated": false,

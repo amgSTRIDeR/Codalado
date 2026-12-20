@@ -9,11 +9,11 @@
  "model": "qwen3:8b",
  "replies": [
   {
-   "content": "{\n  \"answer\": \"Ключевые и векторные результаты поиска объединяются в один рейтинг с использованием метода обратной ранговой фьюзии (RRF). Этот метод вычисляет оценку для каждого документа как сумму 1/(60 + ранг) по всем каналам, которые возвращают документ, где ранги начинаются с 1, а собственные оценки каналов игнорируются. В случае равенства оценок, порядок документов определяется идентификатором chunk, что делает результат независимым от порядка каналов.\",\n  \"insufficient_evidence\": false,\n  \"citations\": [\n    {\n      \"chunk_id\": \"d2432abe210a2f1a\",\n      \"quote\": \"RRF: reciprocal_rank_fusion(rankings, top_k): score(d) = Σ 1 / (60 + rank_r(d)) over the channels that returned d, ranks from 1, the channels' own scores ignored; ties are broken by chunk_id, so the order of channels does not matter.\"\n    },\n    {\n      \"chunk_id\": \"4f365018f9cafa6d\",\n      \"quote\": \"Ranks start at 1; the channels' own scores are ignored, only their order counts. Ties are broken by chunk_id, so the result does not depend on the channel order.\"\n    }\n  ]\n}",
+   "content": "{\n  \"answer\": \"Keyword и vector search results are combined into one ranking using reciprocal rank fusion (RRF). The RRF method calculates a score for each chunk as the sum of 1/(60 + rank_r(d)) over the channels that returned the chunk, where ranks start from 1. Ties are broken by chunk_id, so the order of channels does not matter. Each channel contributes up to 50 candidates with the query's filters. This method ensures that both lexical and dense search results are merged into a single ranking.\",\n  \"insufficient_evidence\": false,\n  \"citations\": [\n    {\n      \"chunk_id\": \"d2432abe210a2f1a\",\n      \"quote\": \"RRF: reciprocal_rank_fusion(rankings, top_k): score(d) = Σ 1 / (60 + rank_r(d)) over the channels that returned d, ranks from 1, the channels' own scores ignored; ties are broken by chunk_id, so the order of channels does not matter.\"\n    },\n    {\n      \"chunk_id\": \"4f365018f9cafa6d\",\n      \"quote\": \"Ranks start at 1; the channels' own scores are ignored, only their order counts. Ties are broken by chunk_id, so the result does not depend on the channel order.\"\n    }\n  ]\n}",
    "tool_calls": [],
    "usage": {
     "input_tokens": 2265,
-    "output_tokens": 325,
+    "output_tokens": 295,
     "cost_usd": 0.0
    },
    "truncated": false,
@@ -21,11 +21,11 @@
    "refusal": null
   },
   {
-   "content": "{\n  \"answer\": \"Ключевые и векторные результаты поиска объединяются в один рейтинг с использованием метода обратной ранговой фьюзии (RRF). Этот метод вычисляет оценку для каждого документа как сумму 1/(60 + ранг) по всем каналам, которые возвращают документ, где ранги начинаются с 1, а собственные оценки каналов игнорируются. В случае равенства оценок, порядок документов определяется идентификатором chunk, что делает результат независимым от порядка каналов.\",\n  \"insufficient_evidence\": false,\n  \"citations\": [\n    {\n      \"chunk_id\": \"d2432abe210a2f1a\",\n      \"quote\": \"RRF: reciprocal_rank_fusion(rankings, top_k): score(d) = Σ 1 / (60 + rank_r(d)) over the channels that returned d, ranks from 1, the channels' own scores ignored; ties are broken by chunk_id, so the order of channels does not matter.\"\n    },\n    {\n      \"chunk_id\": \"4f365018f9cafa6d\",\n      \"quote\": \"Ranks start at 1; the channels' own scores are ignored, only their order counts. Ties are broken by chunk_id, so the result does not depend on the channel order.\"\n    }\n  ]\n}",
+   "content": "{\n  \"answer\": \"Keyword и vector search results are combined into one ranking using reciprocal rank fusion (RRF). The RRF method calculates a score for each chunk as the sum of 1/(60 + rank_r(d)) over the channels that returned the chunk, where ranks start from 1. Ties are broken by chunk_id, so the order of channels does not matter. Each channel contributes up to 50 candidates with the query's filters. This method ensures that both lexical and dense search results are merged into a single ranking.\",\n  \"insufficient_evidence\": false,\n  \"citations\": [\n    {\n      \"chunk_id\": \"d2432abe210a2f1a\",\n      \"quote\": \"RRF: reciprocal_rank_fusion(rankings, top_k): score(d) = Σ 1 / (60 + rank_r(d)) over the channels that returned d, ranks from 1, the channels' own scores ignored; ties are broken by chunk_id, so the order of channels does not matter.\"\n    },\n    {\n      \"chunk_id\": \"4f365018f9cafa6d\",\n      \"quote\": \"Ranks start at 1; the channels' own scores are ignored, only their order counts. Ties are broken by chunk_id, so the result does not depend on the channel order.\"\n    }\n  ]\n}",
    "tool_calls": [],
    "usage": {
-    "input_tokens": 2678,
-    "output_tokens": 325,
+    "input_tokens": 2648,
+    "output_tokens": 295,
     "cost_usd": 0.0
    },
    "truncated": false,

@@ -9,11 +9,11 @@
  "model": "qwen3:8b",
  "replies": [
   {
-   "content": "{\n  \"answer\": \"Команда запускается без использования оболочки (shell) и с таймаутом через функцию `run_command` в модуле `src/codalado/runner.py`. Функция использует `subprocess.run` с параметром `shell=False`, что предотвращает выполнение команд в оболочке. Таймаут задается через параметр `timeout_s`, и если время истекает, процесс убивается и устанавливается флаг `timed_out=True`.\",\n  \"insufficient_evidence\": false,\n  \"citations\": [\n    {\n      \"chunk_id\": \"f2d160722243407f\",\n      \"quote\": \"The child gets no shell, no stdin and the current environment without credential variables. On timeout it is killed and ``timed_out`` is set.\"\n    },\n    {\n      \"chunk_id\": \"702b9439047dd7cc\",\n      \"quote\": \"subprocess.run with shell=False, stdin=DEVNULL, captured output decoded as UTF-8 with errors=\\\"replace\\\". A missing executable → RunnerError. The runner never decides *what* to run: allowed commands come from language packs and skills.\"\n    }\n  ]\n}",
+   "content": "{\n  \"answer\": \"Команда запускается без использования оболочки и с таймаутом через функцию `run_command` в модуле `src/codalado/runner.py`. В этом процессе используются `subprocess.run` с параметром `shell=False`, а также задан таймаут, который прерывает выполнение команды, если она не завершается в течение указанного времени. При превышении времени ожидания, `timed_out` устанавливается в `True`.\",\n  \"insufficient_evidence\": false,\n  \"citations\": [\n    {\n      \"chunk_id\": \"f2d160722243407f\",\n      \"quote\": \"The child gets no shell, no stdin and the current environment without credential variables. On timeout it is killed and ``timed_out`` is set.\"\n    },\n    {\n      \"chunk_id\": \"702b9439047dd7cc\",\n      \"quote\": \"timeout_s must be positive. On timeout the child is killed and `timed_out=True`.\"\n    },\n    {\n      \"chunk_id\": \"6e9765e64cdd261c\",\n      \"quote\": \"Adapter layer: the only module that starts processes. It never decides what to run; allowed commands come from language packs and skills.\"\n    }\n  ]\n}",
    "tool_calls": [],
    "usage": {
     "input_tokens": 1403,
-    "output_tokens": 281,
+    "output_tokens": 308,
     "cost_usd": 0.0
    },
    "truncated": false,
@@ -21,11 +21,11 @@
    "refusal": null
   },
   {
-   "content": "{\n  \"answer\": \"Команда запускается без использования оболочки (shell) и с таймаутом через функцию `run_command` в модуле `src/codalado/runner.py`. Функция использует `subprocess.run` с параметром `shell=False`, что предотвращает выполнение команд в оболочке. Таймаут задается через параметр `timeout_s`, и если время истекает, процесс убивается и устанавливается флаг `timed_out=True`.\",\n  \"insufficient_evidence\": false,\n  \"citations\": [\n    {\n      \"chunk_id\": \"f2d160722243407f\",\n      \"quote\": \"The child gets no shell, no stdin and the current environment without credential variables. On timeout it is killed and ``timed_out`` is set.\"\n    },\n    {\n      \"chunk_id\": \"702b9439047dd7cc\",\n      \"quote\": \"subprocess.run with shell=False, stdin=DEVNULL, captured output decoded as UTF-8 with errors=\\\"replace\\\". A missing executable → RunnerError.\"\n    }\n  ]\n}",
+   "content": "{\n  \"answer\": \"Команда запускается без использования оболочки и с таймаутом через функцию `run_command` в модуле `src/codalado/runner.py`. В этом процессе используется `subprocess.run` с параметром `shell=False`, а также задан таймаут, который прерывает выполнение команды, если она не завершается в течение указанного времени. При превышении времени ожидания, `timed_out` устанавливается в `True`.\",\n  \"insufficient_evidence\": false,\n  \"citations\": [\n    {\n      \"chunk_id\": \"f2d160722243407f\",\n      \"quote\": \"The child gets no shell, no stdin and the current environment without credential variables. On timeout it is killed and ``timed_out`` is set.\"\n    },\n    {\n      \"chunk_id\": \"702b9439047dd7cc\",\n      \"quote\": \"timeout_s must be positive. On timeout the child is killed and `timed_out=True`.\"\n    },\n    {\n      \"chunk_id\": \"6e9765e64cdd261c\",\n      \"quote\": \"Adapter layer: the only module that starts processes. It never decides what to run; allowed commands come from language packs and skills.\"\n    }\n  ]\n}",
    "tool_calls": [],
    "usage": {
-    "input_tokens": 1747,
-    "output_tokens": 262,
+    "input_tokens": 1774,
+    "output_tokens": 307,
     "cost_usd": 0.0
    },
    "truncated": false,
