@@ -190,7 +190,7 @@ Run commands from the target Git repository once Codalado is installed and avail
 
 Implemented now: `doctor` (runtime, config, Ollama and local model checks), `ask` (local model only, no session
 context), `chat` (history kept in memory for the session; local answers stream), `explain FILE`, `index build|status`,
-`search [--lexical]`, `answer`, `bench search` and the global `--config PATH` and `--verbose` options (`--verbose` logs each model request's
+`search [--lexical]`, `answer`, `bench search`, `agent`, `mcp serve`, `eval run|align` and the global `--config PATH` and `--verbose` options (`--verbose` logs each model request's
 model, latency and token counts, never its content). The other commands are planned. In `chat`, each message is
 routed first:
 
@@ -237,6 +237,8 @@ Secret and config files, symlinks and paths outside the repository are refused b
 | `codalado mcp list` | List configured MCP servers and allowed tools |
 | `codalado mcp serve` | Serve code search, symbol reading and patch proposals over MCP (stdio) |
 | `codalado agent "find where the discount is computed and propose a patch"` | Work toward a goal in steps; saving a patch proposal asks for approval |
+| `codalado eval run evals/datasets/golden.yaml --offline --compare evals/baseline.json` | Run the golden eval cases and gate against the baseline (exit 1 on a regression) |
+| `codalado eval align evals/judge/labels.yaml` | Measure how well the LLM judge agrees with human labels |
 
 Inside the chat, `/usage` displays session statistics and `/exit` ends the session. Code modification requests use a review-and-approval workflow.
 
@@ -308,6 +310,15 @@ make check
 ```
 
 `make check` runs Ruff (including its `S` security rules), import-linter architecture contracts (see `docs/adr/`) and pytest; `make lint`, `make arch` and `make test` run them separately. CI will use mock LLM clients so tests do not require a GPU or paid API credentials. Real-model checks will be separate. Evaluation will use a reproducible task set to measure routing accuracy, successful local task resolution, external API costs, token usage, latency, and patch/test success. No benchmark results are claimed before measurements are collected.
+
+`codalado eval run` runs the golden dataset (`evals/datasets/golden.yaml`: RAG answers and agent runs, including
+abstention and adversarial cases) on a fixed commit of this repository in a temporary directory and checks it on
+three levels: code-based invariants (answer schema, citation integrity, no secrets or prompt leaks, step and token
+bounds, no tool that changes something runs without approval), domain metrics (recall@k/MRR@k, abstention, tool
+selection, approval pauses) and a binary LLM judge. Live runs (`--record`) store the model replies;
+`--offline` replays them without a model or network, and `--compare evals/baseline.json` fails with exit code 1
+when an invariant breaks or a metric drops more than the tolerance. The offline path is covered by tests; a live
+baseline has not been recorded yet. Details: [`docs/specs/08-evals.md`](docs/specs/08-evals.md).
 
 ## Project plans
 

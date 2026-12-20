@@ -30,6 +30,7 @@ flowchart LR
         bench["bench search"]
         agentCmd["agent GOAL"]
         serve["mcp serve"]
+        evalCmd["eval run / align"]
     end
 
     subgraph domain["domain"]
@@ -44,6 +45,7 @@ flowchart LR
         agent["agent (AgentRunner)"]
         devTools["dev_tools"]
         security["security · workspace"]
+        evals["eval_runner · eval_checks · eval_report<br/>eval_cases · eval_replay · judge"]
     end
 
     subgraph adapters["adapters"]
@@ -54,6 +56,7 @@ flowchart LR
         gitA["git → runner"]
         mcpClient["mcp_client"]
         mcpServer["mcp_server"]
+        fixture["eval_fixture"]
     end
 
     ollama[("Ollama: chat + embeddings")]
@@ -88,6 +91,13 @@ flowchart LR
     devTools --> hybrid
     devTools --> security
     devTools -- "save_patch_proposal" --> proposals
+    evalCmd --> evals
+    evalCmd --> fixture --> gitA
+    evals --> grounded
+    evals --> agent
+    evals -- "ToolExecutorPort (in process)" --> mcpClient
+    mcpClient -. "MCPServer object, no child process" .-> mcpServer
+    evalCmd --> recordings[("evals/: golden.yaml · recordings · baseline.json")]
     ollamaA --> ollama
     llmA --> external
     sqliteA --> db
@@ -146,6 +156,27 @@ Stops: `completed`, `max_steps_reached`, `budget_exceeded`, `loop_detected`,
 `awaiting_approval`. A tool runs without approval only if the server marks it read-only
 **and** the user allowed it (`search_code`, `read_symbol_context`).
 
+## Eval suite
+
+`codalado eval run` (spec 08) materializes the dataset's snapshot commit with the fixture
+overlay and a canary `.env` in a temporary directory, indexes it, and runs every golden
+case through the same code paths as `codalado answer` and `codalado agent`. The agent uses
+`McpToolExecutor` over the `MCPServer` object in process: same annotations, allowlist and
+strict arguments, no child process. An eval never approves a tool call.
+
+```mermaid
+flowchart LR
+    golden[("golden.yaml")] --> run["eval_runner"]
+    snap["eval_fixture: snapshot + overlay + canary"] --> run
+    run -- "live: Ollama, hybrid search" --> rec[("recordings/*.json")]
+    rec -- "offline: ReplayClient, keyword search" --> run
+    run --> checks["level 1 invariants · level 2 quality · level 3 judge"]
+    checks --> report["eval_report"]
+    report -- "--compare" --> gate{"gate: invariants 100 %,<br/>metrics ≥ baseline − tolerance"}
+    base[("baseline.json: offline · live")] --> gate
+    gate -- "exit 0 / 1" --> ci["make check · evals-live workflow"]
+```
+
 ## Layers
 
 Higher layers may import lower ones, never the reverse; `|` marks siblings that must not
@@ -156,8 +187,8 @@ import each other. Source of truth: `[tool.importlinter]` in `pyproject.toml`
 ```mermaid
 flowchart TB
     root["composition root: __main__ → cli → config"]
-    adapters["adapters: git → ollama | llm | runner | sqlite_index | mcp_server | mcp_client"]
-    domain["domain: explain | dev_tools → tool_loop | code_skills → gateway | index | grounded | agent<br/>→ router | session | usage | prompt_processor | skills | chunking | bm25 | structured | hybrid | search_eval<br/>→ workspace | languages → security | events"]
+    adapters["adapters: eval_fixture → git → ollama | llm | runner | sqlite_index | mcp_server | mcp_client"]
+    domain["domain: eval_report → eval_runner → eval_checks → eval_cases | eval_replay | judge<br/>→ explain | dev_tools → tool_loop | code_skills → gateway | index | grounded | agent<br/>→ router | session | usage | prompt_processor | skills | chunking | bm25 | structured | hybrid | search_eval<br/>→ workspace | languages → security | events"]
     ports["ports: agent_base → llm_base | retrieval_base"]
     root --> adapters --> domain --> ports
 ```
