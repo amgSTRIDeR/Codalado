@@ -235,6 +235,18 @@ FAILs but added false PASSes: 15 of 21 again, with 6 false PASS instead of 4. Th
 quoted the wrong number and still called it consistent, so wording alone does not make an
 8B judge compare detail by detail.
 
+Rejected schema revision (20.12.2026): `{checks, reasoning, verdict}`, one check per
+statement or rubric fact with a quote of the answer and of its evidence, verified in code
+like grounded citations (quotes must occur, a faithful statement keeps its evidence's
+numbers, PASS only when every check holds). `qwen3:8b` could not copy quotes exactly even
+with 3 corrections (it inflects words, adds punctuation, paraphrases the context), so
+alignment stopped with judge errors on both sets; comparing quotes by words still failed on
+a hold-out sample, and on the tuning samples it bundled facts into one check and passed
+3 bad answers. The idea stays for a stronger external judge (`claude-haiku-5-5` through
+the External Gateway). Until then, read the judge's numbers with this error rate in mind:
+its verdicts are never invariants and have no absolute threshold, but they count in the
+case pass rate and the `judge.*` metrics are gated against the baseline (with tolerance).
+
 Offline: replaying the recordings takes 2.2 s and passes the gate against the `offline`
 baseline; `--offline --top-k 1` fails it with exit code 1 (`quality.retrieval_hit` and
 `retrieval.lexical.recall_at_k` 0.667 → 0.444, MRR 0.537 → 0.444).
