@@ -43,11 +43,31 @@ from codalado.eval_runner import (
 )
 from codalado.events import Delta, Done, Retry, ToolResult, ToolStart
 from codalado.explain import CodeExplanation, ExplainError, explain_file
-from codalado.gateway import Choice, ExternalRequest, Gateway, Preview
+from codalado.gateway import (
+    ApprovedBatchClient,
+    BatchPreview,
+    BatchRefusedError,
+    Choice,
+    ExternalRequest,
+    Gateway,
+    Preview,
+    open_batch,
+    prepare_batch,
+)
 from codalado.grounded import GroundedResult, answer_from_chunks
 from codalado.hybrid import HybridRetriever
 from codalado.index import build_index, index_status
-from codalado.judge import Alignment, LLMJudge, alignment, alignment_by_criterion, parse_labels
+from codalado.judge import MAX_CORRECTIONS as JUDGE_MAX_CORRECTIONS
+from codalado.judge import (
+    Alignment,
+    JudgeVerdict,
+    LabeledSample,
+    LLMJudge,
+    alignment,
+    alignment_by_criterion,
+    judge_messages,
+    parse_labels,
+)
 from codalado.llm_base import ChatClient, ChatReply, LLMError, ToolCall
 from codalado.mcp_client import (
     CODALADO_READ_ONLY_TOOLS,
@@ -1415,6 +1435,90 @@ def eval_run(
     raise typer.Exit(code=gate.exit_code)
 
 
+DEFAULT_JUDGE_MAX_TOKENS = 8192  # thinking models count reasoning against it
+DEFAULT_JUDGE_PAYLOAD = Path(".codalado/eval-judge-payload.json")
+EXTERNAL_JUDGE_TIMEOUT_S = 120.0
+
+
+def _batch_payload(preview: BatchPreview) -> dict[str, Any]:
+    return {
+        "model": preview.model,
+        "max_cost_usd": preview.max_cost_usd,
+        "first_attempts_cost_usd": preview.first_attempts_cost_usd,
+        "max_corrections": preview.max_corrections,
+        "max_output_tokens": preview.max_output_tokens,
+        "findings": [asdict(finding) for finding in preview.findings],
+        "response_schema": dict(preview.response_schema or {}),
+        "requests": [
+            {
+                "id": request.id,
+                "messages": [dict(message) for message in request.messages],
+                "estimate": asdict(estimate),
+            }
+            for request, estimate in zip(preview.requests, preview.estimates, strict=True)
+        ],
+    }
+
+
+def _open_judge_batch(
+    model: str,
+    samples: list[LabeledSample],
+    *,
+    max_cost_usd: float,
+    max_tokens: int,
+    payload_file: Path,
+) -> ApprovedBatchClient:
+    """Prepare, show and approve the judge's external batch; exit 1 when nothing is sent."""
+    known = secret_env_values(os.environ)
+    estimator = llm.LiteLLMEstimator()
+    try:
+        preview = prepare_batch(
+            model,
+            [(sample.id, judge_messages(sample.criterion, sample.item)) for sample in samples],
+            response_schema=JudgeVerdict.model_json_schema(),
+            estimator=estimator,
+            max_output_tokens=max_tokens,
+            max_corrections=JUDGE_MAX_CORRECTIONS,
+            max_cost_usd=max_cost_usd,
+            known_secrets=known,
+        )
+    except BatchRefusedError as exc:
+        err_console.print(Text(f"Refused: {exc}; nothing was sent.", style="red"))
+        raise typer.Exit(code=1) from exc
+    payload_file.parent.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(_batch_payload(preview), ensure_ascii=False, indent=2)
+    payload_file.write_text(text + "\n", encoding="utf-8")
+
+    def approve(shown: BatchPreview) -> bool:
+        console.print(
+            f"External judge {shown.model}: {len(shown.requests)} requests, the exact payloads "
+            f"are in {payload_file}.\n"
+            f"Estimate of the first attempts: up to ${shown.first_attempts_cost_usd:.4f}; up to "
+            f"{shown.max_corrections} correction(s) per request; hard cap "
+            f"${shown.max_cost_usd:.4f}. Secrets redacted: {len(shown.findings)}.",
+            markup=False,
+        )
+        try:
+            return typer.confirm("Send this batch?", default=False)
+        except typer.Abort:
+            return False
+
+    batch = open_batch(
+        preview,
+        approve=approve,
+        client_for=lambda name: llm.ExternalClient(
+            name, max_tokens=max_tokens, timeout=EXTERNAL_JUDGE_TIMEOUT_S
+        ),
+        estimator=estimator,
+        session=SessionUsage(),
+        known_secrets=known,
+    )
+    if batch is None:
+        err_console.print(Text("Cancelled: nothing was sent.", style="red"))
+        raise typer.Exit(code=1)
+    return batch
+
+
 @eval_app.command("align")
 def eval_align(
     ctx: typer.Context,
@@ -1422,14 +1526,41 @@ def eval_align(
     report_path: Annotated[
         Path | None, typer.Option("--report", help="Write verdicts and reasoning as JSON.")
     ] = None,
+    judge_model: Annotated[
+        str | None,
+        typer.Option(
+            "--judge-model",
+            help="External judge (LiteLLM name, e.g. anthropic/claude-haiku-5-5), through the "
+            "External Gateway with one approval for the batch. Default: the local model.",
+        ),
+    ] = None,
+    max_cost_usd: Annotated[
+        float, typer.Option("--max-cost-usd", min=0.0001, help="Hard cap of the external batch.")
+    ] = 0.50,
+    judge_max_tokens: Annotated[
+        int, typer.Option("--judge-max-tokens", min=256, help="Output cap of each judge request.")
+    ] = DEFAULT_JUDGE_MAX_TOKENS,
+    payload_file: Annotated[
+        Path, typer.Option("--payload-file", help="Where the exact external payloads are written.")
+    ] = DEFAULT_JUDGE_PAYLOAD,
 ) -> None:
     """Judge the labeled samples and report the agreement with the human labels."""
     try:
         samples = parse_labels(yaml.safe_load(labels_file.read_text(encoding="utf-8")))
     except (OSError, UnicodeDecodeError, yaml.YAMLError, ValueError) as exc:
         raise _eval_input_error(f"Invalid labels file {labels_file}: {exc}") from exc
-    local = _load_config_or_exit(ctx).config.models.local
-    judge = LLMJudge(_local_client(local))
+    batch: ApprovedBatchClient | None = None
+    if judge_model is None:
+        local = _load_config_or_exit(ctx).config.models.local
+        judge_name = local.model
+        judge = LLMJudge(_local_client(local))
+    else:
+        judge_name = judge_model
+        batch = _open_judge_batch(
+            judge_model, samples, max_cost_usd=max_cost_usd, max_tokens=judge_max_tokens,
+            payload_file=payload_file,
+        )
+        judge = LLMJudge(batch)
     rows: list[dict[str, Any]] = []
     for sample in samples:
         try:
@@ -1444,7 +1575,7 @@ def eval_align(
     by_criterion = alignment_by_criterion(
         [(row["criterion"], row["label"], row["verdict"]) for row in rows]
     )
-    table = Table(title=f"Judge alignment: {local.model}")
+    table = Table(title=f"Judge alignment: {judge_name}")
     for column in ("Sample", "Criterion", "Human", "Judge", ""):
         table.add_column(column)
     for row in rows:
@@ -1471,6 +1602,13 @@ def eval_align(
         f"{result.balanced_accuracy:.0%} · Cohen's kappa: {result.kappa:.2f}",
         markup=False,
     )
+    usage = None
+    if batch is not None:
+        usage = {"requests": batch.session.requests, "cost_usd": batch.session.cost_usd}
+        console.print(
+            f"External judge: {usage['requests']} request(s), ${usage['cost_usd']:.4f}",
+            markup=False,
+        )
     if report_path is not None:
 
         def metrics(entry: Alignment) -> dict[str, Any]:
@@ -1483,7 +1621,8 @@ def eval_align(
 
         text = json.dumps(
             {
-                "judge_model": local.model,
+                "judge_model": judge_name,
+                "usage": usage,
                 "alignment": metrics(result),
                 "by_criterion": {name: metrics(entry) for name, entry in by_criterion.items()},
                 "samples": rows,

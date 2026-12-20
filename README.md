@@ -239,6 +239,7 @@ Secret and config files, symlinks and paths outside the repository are refused b
 | `codalado agent "find where the discount is computed and propose a patch"` | Work toward a goal in steps; saving a patch proposal asks for approval |
 | `codalado eval run evals/datasets/golden.yaml --offline --compare evals/baseline.json` | Run the golden eval cases and gate against the baseline (exit 1 on a regression) |
 | `codalado eval align evals/judge/labels.yaml` | Measure how well the LLM judge agrees with human labels |
+| `codalado eval align evals/judge/labels.yaml --judge-model anthropic/claude-haiku-5-5` | The same with an external judge: one approval for the whole batch, a cost cap |
 
 Inside the chat, `/usage` displays session statistics and `/exit` ends the session. Code modification requests use a review-and-approval workflow.
 

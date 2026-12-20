@@ -204,10 +204,22 @@ class ExternalClient:
         self.max_tokens = max_tokens
         self.timeout = timeout
 
-    def chat(self, messages: Sequence[Mapping[str, Any]]) -> ChatReply:
+    def chat(
+        self,
+        messages: Sequence[Mapping[str, Any]],
+        *,
+        response_schema: Mapping[str, Any] | None = None,
+    ) -> ChatReply:
+        """``response_schema`` constrains the reply to JSON (structured outputs)."""
         started = time.monotonic()
+        extra: dict[str, Any] = {}
+        if response_schema is not None:
+            extra["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {"name": "reply", "schema": dict(response_schema)},
+            }
         response, attempts = _send(
-            messages, model=self.model, timeout=self.timeout, max_tokens=self.max_tokens
+            messages, model=self.model, timeout=self.timeout, max_tokens=self.max_tokens, **extra
         )
         choice = response.choices[0]
         content = choice.message.content or ""

@@ -333,3 +333,72 @@ def test_a_selection_of_cases_is_an_incomplete_run(repo: Path, models) -> None:
     assert report["skipped_cases"] == ["agent-patch"]
     compared = _run("--case", "rag-redact", "--compare", "baseline.json")
     assert compared.exit_code == 2
+
+
+def _external_judge(repo: Path, mocker, fake_llm) -> None:
+    labels = [
+        {"id": "s1", "criterion": "completeness", "question": "q", "answer": "redact()",
+         "rubric": "Names redact().", "label": "PASS"},
+        {"id": "s2", "criterion": "faithfulness", "question": "q",
+         "answer": f"key {EXTERNAL_KEY}", "context": ["def redact(text):"], "label": "FAIL"},
+    ]
+    (repo / "labels.yaml").write_text(yaml.safe_dump(labels))
+    mocker.patch("codalado.llm._litellm_token_counter", return_value=1000)
+    mocker.patch(
+        "codalado.llm._litellm_model_info",
+        return_value={"input_cost_per_token": 1e-6, "output_cost_per_token": 5e-6},
+    )
+    fake_llm.reply = '{"reasoning": "checked", "verdict": "PASS"}'
+    fake_llm.usage = (1000, 50)
+
+
+# Assembled at runtime so secret scanners do not flag this file.
+EXTERNAL_KEY = "sk-ant-api03-" + "Ab1Cd2Ef3Gh4" * 6
+ALIGN_EXTERNAL = ["eval", "align", "labels.yaml", "--judge-model", "anthropic/judge",
+                  "--payload-file", "payload.json", "--report", "align.json"]
+
+
+def test_an_external_judge_sends_the_approved_batch(repo: Path, mocker, fake_llm) -> None:
+    _external_judge(repo, mocker, fake_llm)
+
+    result = runner.invoke(app, ALIGN_EXTERNAL, input="y\n")
+
+    assert result.exit_code == 0, result.output
+    assert fake_llm.call_count == 2
+    sent = json.dumps([call.kwargs["messages"] for call in fake_llm.call_args_list])
+    assert EXTERNAL_KEY not in sent
+    payload = json.loads((repo / "payload.json").read_text())
+    assert payload["model"] == "anthropic/judge"
+    assert [request["id"] for request in payload["requests"]] == ["s1", "s2"]
+    assert payload["requests"][1]["messages"] == json.loads(sent)[1]
+    assert payload["findings"] == [{"source": "s2", "kind": "sk_api_key"}]
+    assert "2 requests" in result.output
+    report = json.loads((repo / "align.json").read_text())
+    assert report["judge_model"] == "anthropic/judge"
+    assert report["usage"]["requests"] == 2
+    assert report["usage"]["cost_usd"] == pytest.approx(2 * (1000e-6 + 50 * 5e-6))
+
+
+@pytest.mark.parametrize("answer", ["n\n", ""])
+def test_without_approval_the_external_judge_sends_nothing(
+    repo: Path, mocker, fake_llm, answer: str
+) -> None:
+    _external_judge(repo, mocker, fake_llm)
+
+    result = runner.invoke(app, ALIGN_EXTERNAL, input=answer)
+
+    assert result.exit_code == 1
+    assert fake_llm.call_count == 0
+    assert "nothing was sent" in result.output
+    assert (repo / "payload.json").exists()
+    assert not (repo / "align.json").exists()
+
+
+def test_an_external_batch_over_the_cap_is_refused(repo: Path, mocker, fake_llm) -> None:
+    _external_judge(repo, mocker, fake_llm)
+
+    result = runner.invoke(app, [*ALIGN_EXTERNAL, "--max-cost-usd", "0.001"], input="y\n")
+
+    assert result.exit_code == 1
+    assert fake_llm.call_count == 0
+    assert "exceeds the cap" in result.output

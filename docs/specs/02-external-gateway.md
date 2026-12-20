@@ -221,6 +221,31 @@ class Gateway:
   (± 20 characters). Supported languages: `ru` (translated) and `en` (returned as is); any other value is a
   `ValueError`.
 
+## Batch approval
+
+For a known set of requests, such as the eval judge's (`codalado eval align
+--judge-model`), asking once per request would mean dozens of prompts. The owner chose
+(20.12.2026) one approval per batch, with the same guarantees:
+
+- `prepare_batch(model, [(id, messages)], response_schema, …)` scans and redacts every
+  request (findings are reported per request id), refuses a secret that survives
+  redaction, a model without a known price, and first attempts whose estimate exceeds the
+  cap. It returns a `BatchPreview`: the exact redacted payloads, the JSON schema, the
+  estimates, the cap and the allowed corrections. The CLI writes the preview to a JSON
+  file (`--payload-file`, default `.codalado/eval-judge-payload.json`) and shows the totals.
+- `open_batch(preview, approve, …)` opens the batch only when `approve` returns exactly
+  `True` (`[y/N]`, default no; no input is a refusal). A refusal builds no client and sends
+  nothing.
+- `ApprovedBatchClient.stream` sends only an approved request, or that request followed by
+  structured-output corrections: assistant and user turns only (the rejected reply and
+  the validation errors), at most `max_corrections` user turns. Each request is redacted
+  again, must use the approved schema, never carries tools, and is checked against the
+  cap (`SessionUsage.check` with the cap as both limits) before it is sent. A failed
+  request counts its estimate.
+
+Covered by `tests/test_gateway_batch.py` (every refusal asserts that no client was built)
+and the external judge tests in `tests/test_eval_cli.py`.
+
 ## CLI (step 7)
 
 - `codalado chat` validates each message as a `RouteRequest` and calls `route()` with the local

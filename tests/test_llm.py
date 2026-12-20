@@ -398,3 +398,25 @@ def test_external_client_reports_provider_refusal(fake_llm) -> None:
     # Not an "empty answer" error: the caller decides how to report a refusal.
     assert reply.refusal == "I can't help with that."
     assert reply.content == ""
+
+
+def test_external_client_constrains_the_reply_to_a_json_schema(fake_llm) -> None:
+    schema = {"type": "object", "properties": {"verdict": {"type": "string"}}}
+    fake_llm.reply = '{"verdict": "PASS"}'
+
+    reply = llm.ExternalClient("anthropic/judge", max_tokens=500).chat(
+        [{"role": "user", "content": "judge"}], response_schema=schema
+    )
+
+    assert reply.content == '{"verdict": "PASS"}'
+    sent = fake_llm.call_args.kwargs
+    assert sent["response_format"] == {
+        "type": "json_schema",
+        "json_schema": {"name": "reply", "schema": schema},
+    }
+
+
+def test_external_client_sends_no_response_format_by_default(fake_llm) -> None:
+    llm.ExternalClient("anthropic/judge", max_tokens=500).chat([{"role": "user", "content": "hi"}])
+
+    assert "response_format" not in fake_llm.call_args.kwargs
