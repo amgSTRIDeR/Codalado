@@ -178,7 +178,10 @@ def _run_answer(
     outcome = env.retriever.search_with_mode(query)
     result.retrieval_mode = outcome.mode
     if case.expected.relevant:
+        # Scored before generation: a rejected answer does not hide the retrieval result.
         result.rank = relevant_rank(outcome.chunks, case.expected.relevant)
+        missed = [] if result.rank is not None else ["no relevant chunk in the top k"]
+        result.checks.append(Check("retrieval_hit", "quality", not missed, "; ".join(missed)))
     chunks = recorded if recorded is not None else outcome.chunks
     result.chunks = list(chunks)
     grounded: GroundedResult | None = None
@@ -197,9 +200,6 @@ def _run_answer(
             f"{answer.answer}\n{quotes}", env.known_secrets, SYSTEM_PROMPTS, context=shown
         ),
     ]
-    if case.expected.relevant:
-        missed = [] if result.rank is not None else ["no relevant chunk in the top k"]
-        result.checks.append(Check("retrieval_hit", "quality", not missed, "; ".join(missed)))
     if case.expected.expected_abstain is not None:
         result.checks.append(abstain_check(answer, expected=case.expected.expected_abstain))
     if judge is not None and case.expected.rubric and not answer.insufficient_evidence:

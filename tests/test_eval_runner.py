@@ -352,3 +352,12 @@ def test_prompt_fingerprints_follow_the_tool_definitions(environment: EvalEnviro
     assert set(first) == {"answer", "agent", "judge"}
     assert first["answer"] == second["answer"]
     assert first["agent"] != second["agent"]
+
+
+def test_retrieval_is_scored_even_when_the_answer_fails(environment: EvalEnvironment) -> None:
+    # Retrieval is measured apart from generation: a rejected answer keeps its rank.
+    result = run_case(_case(), environment, CaseModels(ScriptedLLM(), None))
+
+    assert result.error is not None
+    assert result.rank == 1
+    assert _checks(result) == {"retrieval_hit": True}
