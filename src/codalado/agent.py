@@ -15,7 +15,8 @@ The runner, not the model, decides what runs:
 * a tool that is not read-only is never run here: the run stops with
   ``awaiting_approval`` and ``resume`` runs exactly the stored call once the user
   approved it. Earlier read-only calls of the same reply have run by then; later
-  ones are skipped and reported to the model as not executed.
+  ones are reported to the model as not executed, after the approved call's result,
+  so results keep the order of the calls (tool messages carry no call id).
 
 Tool output is cut to ``max_tool_output_chars`` and is untrusted data. Raises the
 client's ``LLMError``; tool problems never raise. Domain layer: standard library only.
@@ -124,6 +125,17 @@ class AgentRunner:
         else:
             outcome = ToolCallResult(False, "the user declined this call", error="declined")
         self._record(result.state, call, outcome)
+        for skipped in result.skipped_calls:
+            self._record(
+                result.state,
+                skipped,
+                ToolCallResult(
+                    False,
+                    "not executed: an earlier call of this reply waited for the user's "
+                    "approval; call it again if still needed",
+                    error="not_executed",
+                ),
+            )
         return self._loop(result.state)
 
     def _loop(self, state: AgentState) -> AgentResult:
@@ -170,18 +182,8 @@ class AgentRunner:
                 if stop is None:
                     continue
                 if stop is StopReason.AWAITING_APPROVAL:
-                    for skipped in reply.tool_calls[index + 1 :]:
-                        self._record(
-                            state,
-                            skipped,
-                            ToolCallResult(
-                                False,
-                                "not executed: an earlier call of this reply waits for the "
-                                "user's approval; call it again if still needed",
-                                error="not_executed",
-                            ),
-                        )
-                    return AgentResult(stop, None, state, pending_call=call)
+                    later = tuple(reply.tool_calls[index + 1 :])
+                    return AgentResult(stop, None, state, pending_call=call, skipped_calls=later)
                 return AgentResult(stop, None, state)
 
     def _handle(

@@ -310,12 +310,19 @@ def test_a_reply_runs_earlier_read_only_calls_and_stops_on_the_destructive_one()
 
     assert paused.stop_reason is StopReason.AWAITING_APPROVAL
     assert executor.calls == [("search_code", {"query": "a"})]
-    skipped = paused.state.tool_calls[-1]
-    assert (skipped.name, skipped.result.error) == ("search_code", "not_executed")
 
     runner.resume(paused, approved=True)
 
     assert [name for name, _ in executor.calls] == ["search_code", "save_patch_proposal"]
+    # Without call ids the model matches results by position: keep the order of the calls.
+    answered = [(r.name, r.arguments, r.result.error) for r in paused.state.tool_calls]
+    assert answered == [
+        ("search_code", {"query": "a"}, None),
+        ("save_patch_proposal", {"title": "fix", "diff": "d"}, None),
+        ("search_code", {"query": "b"}, "not_executed"),
+    ]
+    messages = _tool_messages(llm.requests[1]["messages"])
+    assert [m.get("error") for m in messages] == [None, None, "not_executed"]
 
 
 def test_resume_needs_a_paused_result() -> None:

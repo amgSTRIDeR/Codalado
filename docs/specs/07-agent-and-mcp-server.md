@@ -32,8 +32,8 @@ class ToolExecutorPort(Protocol):
     def execute(self, name, arguments) -> ToolCallResult: ...   # never raises for tool problems
 ToolCallRecord(step, name, arguments, result)
 AgentState(goal, messages, step_count, total_tokens, tool_calls)
-AgentResult(stop_reason, answer, state, pending_call=None)
-    # answer ⇔ COMPLETED; pending_call ⇔ AWAITING_APPROVAL
+AgentResult(stop_reason, answer, state, pending_call=None, skipped_calls=())
+    # answer ⇔ COMPLETED; pending_call ⇔ AWAITING_APPROVAL; skipped_calls only then
 
 # agent (domain)
 AgentRunner(llm: StreamingChatClient, executor: ToolExecutorPort, *, max_steps=8,
@@ -68,8 +68,9 @@ Each step sends the whole conversation and the executor's tools to the model:
   survives `resume`.
 - **Approval:** `resume(result, approved=True)` runs exactly the stored `pending_call` (the model
   cannot change it) and continues; `approved=False` records `declined` and tells the model. In a
-  reply with several calls, earlier read-only calls have run when the run pauses; later calls are
-  recorded as `not_executed` ("call it again if still needed").
+  reply with several calls, earlier read-only calls have run when the run pauses; later calls
+  (`AgentResult.skipped_calls`) are answered `not_executed` ("call it again if still needed") after
+  the pending call's result, so results keep the order of the calls (tool messages carry no call id).
 - **Argument check:** shallow (required and known names from the JSON Schema); the executor
   validates values (the MCP server with strict models).
 - Tool output is cut to `max_tool_output_chars` (`truncated: true`) and sent as a `tool` message

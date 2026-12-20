@@ -124,3 +124,15 @@ def test_a_conforming_executor_satisfies_the_port() -> None:
     executor: ToolExecutorPort = Executor()
     assert executor.list_tools()[0].name == "search_code"
     assert executor.execute("search_code", {}).content == "search_code ran"
+
+
+def test_skipped_calls_come_only_with_a_pause() -> None:
+    state = AgentState(goal="g")
+    later = (ToolCall("search_code", {"query": "b"}),)
+    call = ToolCall("x", {})
+    paused = AgentResult(
+        StopReason.AWAITING_APPROVAL, None, state, pending_call=call, skipped_calls=later
+    )
+    assert paused.skipped_calls == later
+    with pytest.raises(ValueError, match="skipped_calls"):
+        AgentResult(StopReason.LOOP_DETECTED, None, state, skipped_calls=later)

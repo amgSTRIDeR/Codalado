@@ -81,6 +81,8 @@ class AgentResult:
     answer: str | None
     state: AgentState
     pending_call: ToolCall | None = None  # the exact call waiting for the user's approval
+    # Later calls of the same reply; answered after the pending one, so results keep call order.
+    skipped_calls: tuple[ToolCall, ...] = ()
 
     def __post_init__(self) -> None:
         completed = self.stop_reason is StopReason.COMPLETED
@@ -89,3 +91,5 @@ class AgentResult:
         awaiting = self.stop_reason is StopReason.AWAITING_APPROVAL
         if awaiting != (self.pending_call is not None):
             raise ValueError("a pending_call comes with 'awaiting_approval' and only with it")
+        if self.skipped_calls and not awaiting:
+            raise ValueError("skipped_calls come only with 'awaiting_approval'")
