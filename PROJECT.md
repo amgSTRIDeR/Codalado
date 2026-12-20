@@ -57,6 +57,16 @@ External models never get direct shell or filesystem access.
   with `CodeExplanation` in `codalado.explain`; local chat answers stream and may call the read-only tools inside a
   git repository) and offline test fixtures. The chat's external path is covered by offline tests with mock clients and was checked
   end to end against a real provider once (07.12.2026, see below).
+- Agent and MCP server (20.12.2026, homework 7, `docs/specs/07-agent-and-mcp-server.md`): the agent loop
+  `codalado.agent.AgentRunner` over `ToolExecutorPort` (`codalado.agent_base`) with a step limit, a token budget,
+  loop detection and a pause for the user's approval of every tool that is not read-only (`resume` runs exactly
+  the stored call); the developer tools `search_code`, `read_symbol_context` and `save_patch_proposal` (a
+  validated unified diff saved under `.codalado/proposals/`, never applied) in `codalado.dev_tools`; the MCP
+  server `codalado mcp serve` (stdio, strict argument models, annotations, resource `index://stats`) in
+  `codalado.mcp_server`; the MCP client `codalado.mcp_client.McpToolExecutor` (one session in a background
+  event loop; server annotations only tighten the policy); `codalado agent "GOAL"` with step output and a
+  `[y/N]` approval. Covered by offline tests (fake model, in-process and stdio MCP); a live run on `qwen3:8b`
+  has not been done yet, so the agent's reliability is not measured.
 - Retrieval evaluation (17.12.2026): `codalado bench search bench/search-cases.yaml` on this repository
   (1401 chunks, 30 cases), recall@5 / MRR@5: lexical 0.47 / 0.27; `nomic-embed-text` dense 0.53 / 0.39,
   hybrid 0.53 / 0.40; `bge-m3` dense 0.63 / 0.40, hybrid 0.63 / 0.38. `bge-m3` became the default embedding
@@ -148,7 +158,8 @@ If documents disagree, the order of precedence is: the owner's decision in chat 
   a single SQLite file `.codalado/index/index.db` (never committed; stdlib `sqlite3`, no database server): FTS5 `bm25()`
   for the lexical channel, vectors in BLOBs with cosine similarity inside the SQL query (owner's decision 16.12.2026,
   homework 6; replaces `chunks.jsonl` and the planned `vectors.npy`). Day 13 steps: `MVP_PLAN.md` §3.
-- **MCP:** official Python SDK `mcp`, client only, stdio transport only.
+- **MCP:** official Python SDK `mcp` 2.x, stdio transport only: Codalado's own server (`codalado mcp serve`,
+  owner's decision 19.12.2026) and a client for the agent; configured third-party servers are still planned.
 - **Tools:** Git, Ruff, pytest, Gitleaks, GitHub Actions (CI); Docker isolation is optional and not in the MVP.
 - Architecture: a **modular monolith**. The MVP has **no** web server, database server or vector database
   (SQLite is used only as the code index file), RAG beyond the local repository index (documentation RAG is a
@@ -175,21 +186,25 @@ User/CLI → Orchestrator → Task Router ─┬─ Skill Engine (deterministic 
 | Skill Engine | Static tool registry, Pydantic argument schemas, path checks, timeouts; MCP tools registered from config |
 | Code Index | File discovery via `git ls-files`, syntax-tree chunking via language packs, embeddings, hybrid search (BM25 + vectors), incremental updates |
 | MCP Client | Starting configured stdio servers, `list_tools`, allowlist, approvals, untrusted results |
+| Agent / MCP Server | ReAct loop with guardrails over `ToolExecutorPort`; Codalado's tools served over MCP (stdio) |
 | Code Processor | Educational comments, test generation, patch handling |
 | Security | Path restrictions, secret scanning, approvals (including before running generated code), temporary project copies |
 | Usage Tracker | Pre-request token/cost estimation, actual usage after the request |
 
 Current layout: flat modules in `src/codalado/` (`cli.py`, `config.py`, `session.py`, `ollama.py`, `llm.py`, `llm_base.py`, `router.py`, `security.py`, `usage.py`, `gateway.py`, `prompt_processor.py`, `skills.py`, `workspace.py`, `languages.py`, `runner.py`, `git.py`, `chunking.py`, `bm25.py`, `index.py`, `events.py`, `structured.py`, `code_skills.py`, `tool_loop.py`,
-`explain.py`, `retrieval_base.py`, `sqlite_index.py`, `hybrid.py`, `grounded.py`, `search_eval.py`), tests in `tests/`, CLI entry point
+`explain.py`, `retrieval_base.py`, `sqlite_index.py`, `hybrid.py`, `grounded.py`, `search_eval.py`, `agent_base.py`,
+`agent.py`, `dev_tools.py`, `mcp_server.py`, `mcp_client.py`), tests in `tests/`, CLI entry point
 `codalado` declared in `pyproject.toml`. Splitting into `src/codalado/<module>/` packages is still only a suggestion.
 
 Layers ([ADR 0001](docs/adr/0001-architecture-and-ai-boundary.md)), enforced by import-linter (`make arch`):
-composition root (`__main__`, `cli`, `config`) → adapters (`git` → `ollama | llm | runner | sqlite_index`) → domain
-(`explain` → `tool_loop | code_skills` → `gateway | index | grounded` →
+composition root (`__main__`, `cli`, `config`) → adapters (`git` →
+`ollama | llm | runner | sqlite_index | mcp_server | mcp_client`) → domain
+(`explain | dev_tools` → `tool_loop | code_skills` → `gateway | index | grounded | agent` →
 `router | session | usage | prompt_processor | skills | chunking | bm25 | structured | hybrid | search_eval` →
-`workspace | languages` → `security | events`) → ports (`llm_base | retrieval_base`;
+`workspace | languages` → `security | events`) → ports (`agent_base` → `llm_base | retrieval_base`;
 [ADR 0002](docs/adr/0002-sqlite-code-index.md): the search index is reached only through `RetrieverPort`,
-and the domain never imports `sqlite3`). Only `runner` starts processes (`git` goes through it). The domain reaches models only through the ports (`ChatClient`, injected `decide`) and never
+and the domain never imports `sqlite3`). Only `runner` starts processes (`git` goes through it); the one exception
+is the MCP SDK spawning `codalado mcp serve` for `mcp_client` (argument list, no shell, no credential variables). The domain reaches models only through the ports (`ChatClient`, injected `decide`) and never
 imports LLM SDKs, `httpx`, Typer, Rich or YAML. **Add every new module to a layer in `[tool.importlinter]`**
 (`pyproject.toml`) in the same change; an unlisted module is not checked.
 
@@ -198,7 +213,8 @@ imports LLM SDKs, `httpx`, Typer, Rich or YAML. **Add every new module to a laye
 ```bash
 codalado doctor | chat | ask "..." | explain <file>
 codalado index build | index status | search "..." [--lexical] | answer "..." | bench search CASES
-codalado mcp list
+codalado mcp serve | mcp list
+codalado agent "..."
 codalado git status | git diff | git commit-message
 codalado lint | test
 codalado comments add <file> | comments remove <file>
