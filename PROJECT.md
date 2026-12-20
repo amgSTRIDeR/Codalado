@@ -207,6 +207,10 @@ is the MCP SDK spawning `codalado mcp serve` for `mcp_client` (argument list, no
 imports LLM SDKs, `httpx`, Typer, Rich or YAML. **Add every new module to a layer in `[tool.importlinter]`**
 (`pyproject.toml`) in the same change; an unlisted module is not checked.
 
+**Architecture overview:** [`docs/architecture.md`](docs/architecture.md) maps commands to modules, the
+agent ↔ MCP flow and the layers (Mermaid). Update it in the same change that adds or removes a command, a
+module, a process or an outside service, and keep it consistent with `[tool.importlinter]`.
+
 ## 5. Planned CLI
 
 ```bash

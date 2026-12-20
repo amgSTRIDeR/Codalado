@@ -53,6 +53,8 @@ flowchart TD
 
 The local model can propose structured tool calls. The Python orchestrator validates their arguments, enforces permissions, and executes only registered operations. External models do not receive direct shell or filesystem access.
 
+The current map of commands, modules and processes, including the agent and the MCP server, is in [docs/architecture.md](docs/architecture.md).
+
 ## Tech stack
 
 | Component | Technology |
