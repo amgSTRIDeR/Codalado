@@ -183,7 +183,9 @@ def test_the_offline_gate_replays_the_recordings_without_a_model(
     assert "GATE: PASS" in result.output
 
 
-def test_a_regression_fails_the_gate_with_exit_code_1(repo: Path, models) -> None:
+def test_a_regression_fails_the_gate_with_exit_code_1(
+    repo: Path, models, monkeypatch: pytest.MonkeyPatch
+) -> None:
     _live_baseline(repo)
     _run("--offline", "--recordings", "rec", "--save-baseline", "baseline.json")
     # The model now abstains on a question it answered before.
@@ -194,10 +196,13 @@ def test_a_regression_fails_the_gate_with_exit_code_1(repo: Path, models) -> Non
     )
     path.write_text(json.dumps(recording))
 
+    monkeypatch.setattr(cli.console, "width", 50)  # narrower than a gate row
     result = _run("--offline", "--recordings", "rec", "--compare", "baseline.json")
 
     assert result.exit_code == 1
-    assert "REGRESSION" in result.output
+    # One line per metric, even in a narrow non-interactive terminal (CI logs).
+    rows = [line for line in result.output.splitlines() if line.startswith("summary.pass_rate")]
+    assert rows and rows[0].rstrip().endswith("REGRESSION")
     assert "rag-redact" in result.output
 
 

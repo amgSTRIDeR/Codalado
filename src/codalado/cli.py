@@ -1390,7 +1390,8 @@ def eval_run(
         gate = compare(baseline, report, tolerance=tolerance, categories=not overall_only)
     except IncomparableReports as exc:
         raise _eval_input_error(f"Cannot compare: {exc}") from exc
-    console.print(gate.render(), markup=False, highlight=False)
+    # soft_wrap: one row per line in CI logs, whatever the terminal width.
+    console.print(gate.render(), markup=False, highlight=False, soft_wrap=True)
     raise typer.Exit(code=gate.exit_code)
 
 
