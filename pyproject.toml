@@ -79,6 +79,8 @@ layers = [
     # Pure secret and path rules, shared by the whole domain and the adapters;
     # progress events of model runs.
     "security | events",
+    # Agent ports: tool executor and agent state; they reuse the model's ToolCall.
+    "agent_base",
     # Ports: model clients and the search index, independent of each other.
     "llm_base | retrieval_base",
 ]
@@ -110,6 +112,7 @@ source_modules = [
     "codalado.hybrid",
     "codalado.grounded",
     "codalado.search_eval",
+    "codalado.agent_base",
 ]
 forbidden_modules = [
     "codalado.cli",
@@ -127,6 +130,8 @@ forbidden_modules = [
     "yaml",
     # Index storage stays behind RetrieverPort (homework 6, docs/specs/06-hybrid-rag.md).
     "sqlite3",
+    # The MCP SDK stays in the adapters (mcp_server, mcp_client).
+    "mcp",
 ]
 
 [tool.pytest.ini_options]
