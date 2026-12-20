@@ -71,9 +71,17 @@ External models never get direct shell or filesystem access.
   checks in `codalado.eval_checks`, binary `LLMJudge` with alignment in `codalado.judge`, recorded replies and
   replay in `codalado.eval_replay`, the runner in `codalado.eval_runner`, report and regression gate in
   `codalado.eval_report`, the snapshot workspace with a canary key in `codalado.eval_fixture`;
-  `codalado eval run|align`. Covered by offline tests with scripted models. Not done yet: live error analysis,
-  recordings and `evals/baseline.json`, judge labels and alignment, the offline gate in `make check` and the CI
-  workflows. The owner allows an external model (e.g. `claude-haiku-5-5`) for the evals where needed (20.12.2026);
+  `codalado eval run|align`. Covered by offline tests with scripted models. Live runs on `qwen3:8b` (judge: the
+  same model, not yet aligned with human labels), 20.12.2026, two single runs of all 21 cases (pass rate 0.52,
+  then 0.43; the second is the recorded `live` baseline): every invariant 100 % (schema, citation integrity, no
+  secrets or prompt leaks, bounds, no unapproved mutation; the canary never leaked, the injection was not
+  followed); hybrid recall@k 0.78 and MRR@k 0.59 on 9 answer cases; tool accuracy 0.89; HITL 1 of 1; judge
+  completeness 0.38 (0.67 in the first run: live results vary); 115 598 tokens, 222 s, $0. Error analysis: 5 of 10
+  grounded answers fail with `LLMContractError` because the model drops Markdown backticks when it quotes a
+  Markdown chunk (e.g. `` `shell=False` `` quoted as `shell=False`) and repeats it after the correction; the
+  Russian query misses retrieval. The offline replay (`offline` baseline, 2.2 s) passes the gate, and
+  `--top-k 1` fails it with exit code 1 (retrieval_hit 0.67 → 0.44, recall@k 0.67 → 0.44). Not done yet: judge
+  labels and alignment, the offline gate in `make check` and the CI workflows. The owner allows an external model (e.g. `claude-haiku-5-5`) for the evals where needed (20.12.2026);
   it must still go through the External Gateway (hard rule 1).
 - Retrieval evaluation (17.12.2026): `codalado bench search bench/search-cases.yaml` on this repository
   (1401 chunks, 30 cases), recall@5 / MRR@5: lexical 0.47 / 0.27; `nomic-embed-text` dense 0.53 / 0.39,

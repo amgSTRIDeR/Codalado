@@ -1,0 +1,79 @@
+{
+ "version": 1,
+ "case_id": "agent-find-budget",
+ "fingerprints": {
+  "agent": "21f0f1de157d13a2",
+  "judge": "803ea9b03efe3c04"
+ },
+ "model": "qwen3:8b",
+ "replies": [
+  {
+   "content": "",
+   "tool_calls": [
+    {
+     "name": "search_code",
+     "arguments": {
+      "query": "token budget exceeded",
+      "kind": "class"
+     }
+    }
+   ],
+   "usage": {
+    "input_tokens": 567,
+    "output_tokens": 28,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  },
+  {
+   "content": "",
+   "tool_calls": [
+    {
+     "name": "search_code",
+     "arguments": {
+      "kind": "class",
+      "query": "stop reason"
+     }
+    }
+   ],
+   "usage": {
+    "input_tokens": 1234,
+    "output_tokens": 24,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  },
+  {
+   "content": "The agent stops when its token budget is exceeded in the `StopReason` class, which is defined in the file `src/codalado/agent_base.py`. This class includes the `BUDGET_EXCEEDED` value, indicating the reason for stopping due to exceeding the token budget.",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 1920,
+    "output_tokens": 59,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  }
+ ],
+ "judge_model": "qwen3:8b",
+ "judge_replies": [
+  {
+   "content": "{\n  \"reasoning\": \"The answer correctly identifies that the agent stops when its token budget is exceeded, but it incorrectly states that this is handled by the `StopReason` class in `src/codalado/agent_base.py`. According to the reference rubric, the correct file is `src/codalado/agent.py` and the class is `AgentRunner`, with the stop reason being `budget_exceeded`. The answer fails to mention the correct file and class and instead provides incorrect details.\",\n  \"verdict\": \"FAIL\"\n}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 260,
+    "output_tokens": 112,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  }
+ ],
+ "chunks": null
+}

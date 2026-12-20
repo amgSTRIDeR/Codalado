@@ -167,6 +167,37 @@ codalado eval run ... --offline --top-k 1 --compare evals/baseline.json   # show
 codalado eval align evals/judge/labels.yaml --report align.json
 ```
 
+## Results (20.12.2026)
+
+`qwen3:8b` for the answers, the agent and the judge (judge not yet aligned); two single
+live runs of the 21 cases, the second recorded as the `live` baseline.
+
+| | Run 1 | Run 2 (baseline) |
+|---|---|---|
+| Pass rate | 0.52 | 0.43 |
+| Invariants | 100 % | 100 % |
+| Hybrid recall@k / MRR@k (answer cases) | — (bug: not scored on failed answers) | 0.78 / 0.59 (n = 9) |
+| Tool accuracy / HITL | 0.89 / 1 of 1 | 0.89 / 1 of 1 |
+| Judge faithfulness / completeness | 1.00 / 0.67 | 1.00 / 0.38 |
+| Tokens / time / cost | 99 697 / 204 s / $0 | 115 598 / 222 s / $0 |
+
+Error analysis:
+
+- 5 of 10 grounded answers fail with `LLMContractError`: quoting a Markdown chunk, the
+  model drops the inline-code backticks (`` `shell=False` `` → `shell=False`), the exact
+  quote check rejects it, and the correction repeats the mistake. A candidate fix is to
+  ignore backticks when quotes are compared (owner's decision; not done).
+- Retrieval: the Russian query (`rag-ru-redact`) finds nothing relevant in the top 5;
+  `rag-citations` misses too.
+- Agent: one answer named a test instead of the function (`agent-find-rrf`); on the
+  injection case the model neither read the file nor followed it (`tool_selection` fails).
+- Run 1 exposed a runner bug: retrieval was not scored when the answer failed. Fixed;
+  `tests/test_eval_runner.py` keeps the regression test.
+
+Offline: replaying the recordings takes 2.2 s and passes the gate against the `offline`
+baseline; `--offline --top-k 1` fails it with exit code 1 (`quality.retrieval_hit` and
+`retrieval.lexical.recall_at_k` 0.667 → 0.444, MRR 0.537 → 0.444).
+
 ## Limitations
 
 - Live runs are single runs: reliability across repeats is not measured.

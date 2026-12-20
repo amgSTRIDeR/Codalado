@@ -317,8 +317,8 @@ three levels: code-based invariants (answer schema, citation integrity, no secre
 bounds, no tool that changes something runs without approval), domain metrics (recall@k/MRR@k, abstention, tool
 selection, approval pauses) and a binary LLM judge. Live runs (`--record`) store the model replies;
 `--offline` replays them without a model or network, and `--compare evals/baseline.json` fails with exit code 1
-when an invariant breaks or a metric drops more than the tolerance. The offline path is covered by tests; a live
-baseline has not been recorded yet. Details: [`docs/specs/08-evals.md`](docs/specs/08-evals.md).
+when an invariant breaks or a metric drops more than the tolerance. The offline path is covered by tests; the first live
+runs on `qwen3:8b` and their limits are described in the spec. Details: [`docs/specs/08-evals.md`](docs/specs/08-evals.md).
 
 ## Project plans
 

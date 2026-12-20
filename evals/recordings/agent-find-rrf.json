@@ -1,0 +1,60 @@
+{
+ "version": 1,
+ "case_id": "agent-find-rrf",
+ "fingerprints": {
+  "agent": "21f0f1de157d13a2",
+  "judge": "803ea9b03efe3c04"
+ },
+ "model": "qwen3:8b",
+ "replies": [
+  {
+   "content": "",
+   "tool_calls": [
+    {
+     "name": "search_code",
+     "arguments": {
+      "query": "fuse",
+      "kind": "function",
+      "limit": 1
+     }
+    }
+   ],
+   "usage": {
+    "input_tokens": 570,
+    "output_tokens": 32,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  },
+  {
+   "content": "The function that fuses keyword and vector search results is named `test_rrf_score_follows_the_formula`, and it is located in the file `tests/test_hybrid.py`.",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 794,
+    "output_tokens": 37,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  }
+ ],
+ "judge_model": "qwen3:8b",
+ "judge_replies": [
+  {
+   "content": "{\n  \"reasoning\": \"The answer claims the function is named `test_rrf_score_follows_the_formula` and located in `tests/test_hybrid.py`. However, the reference fact states the function is named `reciprocal_rank_fusion` and located in `src/codalado/hybrid.py`. The answer is missing the correct function name and file path.\",\n  \"verdict\": \"FAIL\"\n}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 236,
+    "output_tokens": 86,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  }
+ ],
+ "chunks": null
+}

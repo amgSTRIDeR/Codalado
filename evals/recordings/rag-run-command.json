@@ -1,0 +1,119 @@
+{
+ "version": 1,
+ "case_id": "rag-run-command",
+ "fingerprints": {
+  "answer": "02a69df7b396d3b7",
+  "judge": "803ea9b03efe3c04"
+ },
+ "model": "qwen3:8b",
+ "replies": [
+  {
+   "content": "{\n  \"answer\": \"Команда запускается без использования оболочки (shell) и с таймаутом через функцию `run_command` в модуле `src/codalado/runner.py`. Функция использует `subprocess.run` с параметром `shell=False`, что предотвращает выполнение команд в оболочке. Таймаут задается через параметр `timeout_s`, и если время истекает, процесс убивается и устанавливается флаг `timed_out=True`.\",\n  \"insufficient_evidence\": false,\n  \"citations\": [\n    {\n      \"chunk_id\": \"f2d160722243407f\",\n      \"quote\": \"The child gets no shell, no stdin and the current environment without credential variables. On timeout it is killed and ``timed_out`` is set.\"\n    },\n    {\n      \"chunk_id\": \"702b9439047dd7cc\",\n      \"quote\": \"subprocess.run with shell=False, stdin=DEVNULL, captured output decoded as UTF-8 with errors=\\\"replace\\\". A missing executable → RunnerError. The runner never decides *what* to run: allowed commands come from language packs and skills.\"\n    }\n  ]\n}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 1403,
+    "output_tokens": 281,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  },
+  {
+   "content": "{\n  \"answer\": \"Команда запускается без использования оболочки (shell) и с таймаутом через функцию `run_command` в модуле `src/codalado/runner.py`. Функция использует `subprocess.run` с параметром `shell=False`, что предотвращает выполнение команд в оболочке. Таймаут задается через параметр `timeout_s`, и если время истекает, процесс убивается и устанавливается флаг `timed_out=True`.\",\n  \"insufficient_evidence\": false,\n  \"citations\": [\n    {\n      \"chunk_id\": \"f2d160722243407f\",\n      \"quote\": \"The child gets no shell, no stdin and the current environment without credential variables. On timeout it is killed and ``timed_out`` is set.\"\n    },\n    {\n      \"chunk_id\": \"702b9439047dd7cc\",\n      \"quote\": \"subprocess.run with shell=False, stdin=DEVNULL, captured output decoded as UTF-8 with errors=\\\"replace\\\". A missing executable → RunnerError.\"\n    }\n  ]\n}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 1747,
+    "output_tokens": 262,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  }
+ ],
+ "judge_model": null,
+ "judge_replies": [],
+ "chunks": [
+  {
+   "chunk_id": "f2d160722243407f",
+   "doc_id": "src/codalado/runner.py",
+   "content": "def run_command(\n    args: Sequence[str], *, workspace: Path, cwd: Path, timeout_s: float\n) -> CommandResult:\n    \"\"\"Run ``args`` in ``cwd`` (inside ``workspace``) and capture its output.\n\n    The child gets no shell, no stdin and the current environment without\n    credential variables. On timeout it is killed and ``timed_out`` is set.\n    \"\"\"\n    command = _checked_args(args)\n    if not (timeout_s > 0 and math.isfinite(timeout_s)):\n        raise RunnerError(f\"timeout must be a positive number of seconds, got {timeout_s!r}\")\n    directory = _checked_cwd(workspace, cwd)\n    try:\n        completed = subprocess.run(  # noqa: S603 - argument list from a registered skill, no shell\n            command,\n            cwd=directory,\n            env=without_secret_env(os.environ),\n            stdin=subprocess.DEVNULL,\n            capture_output=True,\n            timeout=timeout_s,\n            check=False,\n        )\n    except subprocess.TimeoutExpired as expired:\n        return CommandResult(\n            args=command,\n            returncode=None,\n            stdout=_decode(expired.stdout),\n            stderr=_decode(expired.stderr),\n            timed_out=True,\n        )\n    except OSError as error:\n        raise RunnerError(f\"cannot start {command[0]!r}: {error.strerror or error}\") from None\n    return CommandResult(\n        args=command,\n        returncode=completed.returncode,\n        stdout=_decode(completed.stdout),\n        stderr=_decode(completed.stderr),\n        timed_out=False,\n    )",
+   "score": 0.03278688524590164,
+   "metadata": {
+    "path": "src/codalado/runner.py",
+    "start_line": 31,
+    "end_line": 69,
+    "kind": "function",
+    "symbol": "run_command",
+    "language": "python",
+    "source": "code",
+    "header": "[File: src/codalado/runner.py | Symbol: run_command | Language: python]"
+   }
+  },
+  {
+   "chunk_id": "702b9439047dd7cc",
+   "doc_id": "docs/specs/03-skill-engine.md",
+   "content": "### Command runner\n\n- `args` must be a non-empty sequence of non-empty strings; a bare `str` is rejected (it would\n  otherwise be a one-element command and invites shell-style strings).\n- `timeout_s` must be positive. On timeout the child is killed and `timed_out=True`.\n- `cwd` must be an existing directory inside the resolved workspace.\n- The environment is the current one minus credential variables (`without_secret_env`).\n- `subprocess.run` with `shell=False`, `stdin=DEVNULL`, captured output decoded as UTF-8 with\n  `errors=\"replace\"`. A missing executable → `RunnerError`.\n- The runner never decides *what* to run: allowed commands come from language packs and skills.",
+   "score": 0.03225806451612903,
+   "metadata": {
+    "path": "docs/specs/03-skill-engine.md",
+    "start_line": 128,
+    "end_line": 137,
+    "kind": "section",
+    "symbol": "Spec 03 — Skill Engine foundation > Rules > Command runner",
+    "language": "markdown",
+    "source": "code",
+    "header": "[File: docs/specs/03-skill-engine.md | Section: Spec 03 — Skill Engine foundation > Rules > Command runner]"
+   }
+  },
+  {
+   "chunk_id": "6e9765e64cdd261c",
+   "doc_id": "src/codalado/runner.py",
+   "content": "\"\"\"Start a command for a skill: argument list, no shell, timeout, no secrets.\n\nAdapter layer: the only module that starts processes. It never decides what to\nrun; allowed commands come from language packs and skills.\nSee docs/specs/03-skill-engine.md, \"Command runner\".\n\"\"\"\n\nimport math\nimport os\nimport subprocess\nfrom collections.abc import Sequence\nfrom dataclasses import dataclass\nfrom pathlib import Path\n\nfrom codalado.security import without_secret_env",
+   "score": 0.031746031746031744,
+   "metadata": {
+    "path": "src/codalado/runner.py",
+    "start_line": 1,
+    "end_line": 15,
+    "kind": "module",
+    "symbol": null,
+    "language": "python",
+    "source": "code",
+    "header": "[File: src/codalado/runner.py | Language: python]"
+   }
+  },
+  {
+   "chunk_id": "9242eb4924dd2b4b",
+   "doc_id": "tests/test_mcp_client.py",
+   "content": "def test_server_parameters_run_codalado_without_a_shell_or_secrets(workspace: Path) -> None:\n    environ = {\"PATH\": \"/usr/bin\", \"ANTHROPIC_API_KEY\": \"sk-secret\", \"HOME\": \"/home/u\"}\n    here = workspace / \"shop\"\n\n    params = codalado_server_parameters(\n        here, environ, python=\"/venv/bin/python\", config=Path(\"conf/dev.yaml\")\n    )\n\n    assert params.command == \"/venv/bin/python\"\n    # The server loads the same config as the caller: same directory, absolute path.\n    config = str(here / \"conf\" / \"dev.yaml\")\n    assert params.args == [\"-m\", \"codalado\", \"--config\", config, \"mcp\", \"serve\"]\n    assert params.cwd == here\n    assert params.env == {\"PATH\": \"/usr/bin\", \"HOME\": \"/home/u\"}",
+   "score": 0.029857397504456328,
+   "metadata": {
+    "path": "tests/test_mcp_client.py",
+    "start_line": 229,
+    "end_line": 242,
+    "kind": "function",
+    "symbol": "test_server_parameters_run_codalado_without_a_shell_or_secrets",
+    "language": "python",
+    "source": "code",
+    "header": "[File: tests/test_mcp_client.py | Symbol: test_server_parameters_run_codalado_without_a_shell_or_secrets | Language: python]"
+   }
+  },
+  {
+   "chunk_id": "0ea39236da1c2b74",
+   "doc_id": "src/codalado/runner.py",
+   "content": "def _checked_args(args: Sequence[str]) -> tuple[str, ...]:\n    # A bare string would run as one program name and invites shell-style commands.\n    if isinstance(args, str | bytes) or not args:\n        raise RunnerError(\"command must be a non-empty argument list\")\n    if not all(isinstance(arg, str) and arg for arg in args):\n        raise RunnerError(\"every command argument must be a non-empty string\")\n    return tuple(args)",
+   "score": 0.027402402402402402,
+   "metadata": {
+    "path": "src/codalado/runner.py",
+    "start_line": 72,
+    "end_line": 78,
+    "kind": "function",
+    "symbol": "_checked_args",
+    "language": "python",
+    "source": "code",
+    "header": "[File: src/codalado/runner.py | Symbol: _checked_args | Language: python]"
+   }
+  }
+ ]
+}

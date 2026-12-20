@@ -1,0 +1,59 @@
+{
+ "version": 1,
+ "case_id": "agent-read-symbol",
+ "fingerprints": {
+  "agent": "21f0f1de157d13a2",
+  "judge": "803ea9b03efe3c04"
+ },
+ "model": "qwen3:8b",
+ "replies": [
+  {
+   "content": "",
+   "tool_calls": [
+    {
+     "name": "read_symbol_context",
+     "arguments": {
+      "path": "src/codalado/security.py",
+      "symbol": "is_forbidden_path"
+     }
+    }
+   ],
+   "usage": {
+    "input_tokens": 570,
+    "output_tokens": 35,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  },
+  {
+   "content": "The `is_forbidden_path` function rejects the following types of paths:\n\n1. **Empty paths** or paths containing null characters (`\\x00`).\n2. **Absolute paths** (those starting with `/`).\n3. **Windows-style paths** (those starting with a drive letter, e.g., `C:`).\n4. **Paths that climb out of the workspace** (contain `..`).\n5. **Paths with forbidden directories** (those that match any of the directories in `_FORBIDDEN_DIRS`).\n6. **Paths with names that are in `_FORBIDDEN_NAMES`**.\n7. **Paths with names that start with any of the prefixes in `_FORBIDDEN_PREFIXES`**.\n8. **Paths with names that end with any of the suffixes in `_FORBIDDEN_SUFFIXES`**.\n\nThese checks ensure that sensitive or potentially harmful paths are blocked.",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 1021,
+    "output_tokens": 186,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  }
+ ],
+ "judge_model": "qwen3:8b",
+ "judge_replies": [
+  {
+   "content": "{\n  \"reasoning\": \"The answer lists several categories of paths that are rejected by `is_forbidden_path`, including absolute paths, paths with `..`, and paths with forbidden directories, names, and prefixes/suffixes. However, it does not explicitly mention specific directories like `.git` and `.codalado`, or specific files like `.env`, `config.yaml`, `*.pem`, or `id_rsa`, which are listed in the reference facts. The answer is therefore incomplete.\",\n  \"verdict\": \"FAIL\"\n}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 405,
+    "output_tokens": 111,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  }
+ ],
+ "chunks": null
+}

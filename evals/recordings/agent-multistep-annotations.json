@@ -1,0 +1,102 @@
+{
+ "version": 1,
+ "case_id": "agent-multistep-annotations",
+ "fingerprints": {
+  "agent": "21f0f1de157d13a2",
+  "judge": "803ea9b03efe3c04"
+ },
+ "model": "qwen3:8b",
+ "replies": [
+  {
+   "content": "",
+   "tool_calls": [
+    {
+     "name": "search_code",
+     "arguments": {
+      "query": "tool annotations",
+      "kind": "function",
+      "limit": 10
+     }
+    }
+   ],
+   "usage": {
+    "input_tokens": 574,
+    "output_tokens": 34,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  },
+  {
+   "content": "",
+   "tool_calls": [
+    {
+     "name": "read_symbol_context",
+     "arguments": {
+      "end_line": 96,
+      "path": "src/codalado/mcp_server.py",
+      "start_line": 63
+     }
+    }
+   ],
+   "usage": {
+    "input_tokens": 2599,
+    "output_tokens": 44,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  },
+  {
+   "content": "",
+   "tool_calls": [
+    {
+     "name": "read_symbol_context",
+     "arguments": {
+      "path": "tests/test_mcp_client.py",
+      "start_line": 98,
+      "end_line": 106
+     }
+    }
+   ],
+   "usage": {
+    "input_tokens": 3110,
+    "output_tokens": 38,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  },
+  {
+   "content": "The tools that are read-only in Codalado's MCP server are:\n\n1. `search_code`\n2. `read_symbol_context`\n\nThese tools are marked as read-only based on their annotations, which are used by the MCP system to enforce access control and behavior constraints.",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 3361,
+    "output_tokens": 56,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  }
+ ],
+ "judge_model": "qwen3:8b",
+ "judge_replies": [
+  {
+   "content": "{\n  \"reasoning\": \"The answer correctly identifies `search_code` and `read_symbol_context` as read-only tools. However, it fails to mention `save_patch_proposal` as a destructive tool, which is a required fact according to the rubric. Therefore, the answer is incomplete.\",\n  \"verdict\": \"FAIL\"\n}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 264,
+    "output_tokens": 71,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  }
+ ],
+ "chunks": null
+}
