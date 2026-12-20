@@ -308,6 +308,7 @@ baseline; `--offline --top-k 1` fails it with exit code 1 (`quality.retrieval_hi
 - Live runs are single runs: reliability across repeats is not measured.
 - The offline gate checks code paths, not prompt quality; it only notices that a prompt
   changed.
-- The local judge judges its own model; the external judge is not wired.
+- In `eval run` the local judge judges its own model; the external judge runs only in
+  `eval align`.
 - The canary covers secrets planted in the snapshot; real keys are covered by
   `secret_env_values` of the environment the eval runs in.
