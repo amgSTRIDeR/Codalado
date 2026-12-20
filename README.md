@@ -28,7 +28,7 @@ Cloud LLMs are useful for difficult software engineering problems, but many ever
 - [ ] Patch preview, validation in a temporary copy, and approved application of code changes.
 - [ ] Local codebase index (syntax-tree chunking via language packs, Ollama embeddings, hybrid BM25 + vector search) and a code search tool.
 - [ ] MCP server tools (stdio) in the tool registry, with an allowlist, argument validation, and approvals.
-- [x] A multi-step agent (`codalado agent`) with a step limit, a token budget, loop detection, and approval of every tool that changes something, over Codalado's own MCP server (`codalado mcp serve`: code search, symbol reading, patch proposals saved for review and never applied). Tested offline; reliability with a local 8B model is not measured yet.
+- [x] A multi-step agent (`codalado agent`) with a step limit, a token budget, loop detection, and approval of every tool that changes something, over Codalado's own MCP server (`codalado mcp serve`: code search, symbol reading, patch proposals saved for review and never applied). Tested offline and in two live runs; reliability with a local 8B model is not measured, and its patch diffs are often malformed (the server refuses them).
 
 No API charges are incurred by purely local operations. Local inference still requires computing resources.
 

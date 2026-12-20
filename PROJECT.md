@@ -65,8 +65,7 @@ External models never get direct shell or filesystem access.
   server `codalado mcp serve` (stdio, strict argument models, annotations, resource `index://stats`) in
   `codalado.mcp_server`; the MCP client `codalado.mcp_client.McpToolExecutor` (one session in a background
   event loop; server annotations only tighten the policy); `codalado agent "GOAL"` with step output and a
-  `[y/N]` approval. Covered by offline tests (fake model, in-process and stdio MCP); a live run on `qwen3:8b`
-  has not been done yet, so the agent's reliability is not measured.
+  `[y/N]` approval. Covered by offline tests (fake model, in-process and stdio MCP). Two live runs on `qwen3:8b` (20.12.2026, single runs, reliability not measured): a broad goal searched and read `security.py` in 7 tool calls and stopped with `budget_exceeded` (23 116 of 20 000 tokens, the documented overshoot of the last step); a narrow goal found the function in 2 steps and paused for approval of `save_patch_proposal`; after approval the server refused the model's diff (hunk header counted more lines than the hunk had), the model's identical retry was not run (`repeated_call`), and the run completed without a patch. The model's diffs are not reliable yet.
 - Retrieval evaluation (17.12.2026): `codalado bench search bench/search-cases.yaml` on this repository
   (1401 chunks, 30 cases), recall@5 / MRR@5: lexical 0.47 / 0.27; `nomic-embed-text` dense 0.53 / 0.39,
   hybrid 0.53 / 0.40; `bge-m3` dense 0.63 / 0.40, hybrid 0.63 / 0.38. `bge-m3` became the default embedding

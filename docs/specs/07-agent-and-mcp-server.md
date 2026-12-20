@@ -146,5 +146,6 @@ Each step sends the whole conversation and the executor's tools to the model:
 - Offline tests use the SDK's in-process client and a fake model; the stdio tests start the real
   server as a child process (no network). The in-process tests need a local socket pair for the
   event loop: pytest runs with `--allow-unix-socket` (network sockets stay blocked).
+- Live check: Two live runs on `qwen3:8b` (20.12.2026, single runs, reliability not measured): a broad goal searched and read `security.py` in 7 tool calls and stopped with `budget_exceeded` (23 116 of 20 000 tokens, the documented overshoot of the last step); a narrow goal found the function in 2 steps and paused for approval of `save_patch_proposal`; after approval the server refused the model's diff (hunk header counted more lines than the hunk had), the model's identical retry was not run (`repeated_call`), and the run completed without a patch. The model's diffs are not reliable yet.
 - Not measured: the agent's reliability with `qwen3:8b`. Not included: applying proposals, HTTP
   transport, configured third-party MCP servers (`mcp.servers`, `codalado mcp list`).
