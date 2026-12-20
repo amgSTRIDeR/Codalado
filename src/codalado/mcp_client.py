@@ -41,6 +41,16 @@ NON_TEXT_MARKER = "[non-text content omitted]"
 _MAX_TOOL_PAGES = 20
 
 
+class McpConnectionError(Exception):
+    """The MCP server could not be started or closed the connection while connecting."""
+
+
+def _leaves(error: BaseException) -> list[BaseException]:
+    if isinstance(error, BaseExceptionGroup):
+        return [leaf for inner in error.exceptions for leaf in _leaves(inner)]
+    return [error]
+
+
 def codalado_server_parameters(
     workspace: Path,
     environ: Mapping[str, str],
@@ -98,6 +108,18 @@ class McpToolExecutor:
         self._specs: list[ToolSpec] = []
 
     def __enter__(self) -> Self:
+        """Start the session. Raises ``McpConnectionError`` if the server cannot be reached."""
+        try:
+            self._connect()
+        except Exception as error:
+            # The SDK's task groups wrap the cause in (nested) exception groups.
+            if all(isinstance(leaf, (OSError, MCPError)) for leaf in _leaves(error)):
+                reason = "; ".join(redact(str(leaf)) for leaf in _leaves(error))
+                raise McpConnectionError(f"cannot connect to the MCP server: {reason}") from error
+            raise
+        return self
+
+    def _connect(self) -> None:
         with ExitStack() as stack:
             portal = stack.enter_context(start_blocking_portal())
             client = Client(self._server, read_timeout_seconds=self._timeout)
@@ -106,7 +128,6 @@ class McpToolExecutor:
             self._portal = portal
             self._specs = [_spec(tool, self._allowed_read_only) for tool in self._list()]
             self._stack = stack.pop_all()
-        return self
 
     def __exit__(
         self,

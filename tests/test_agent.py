@@ -379,3 +379,21 @@ def test_loop_detection_ignores_argument_key_order(arguments: dict[str, int]) ->
 
     assert result.stop_reason is StopReason.LOOP_DETECTED
     assert len(executor.calls) == 1
+
+
+def test_each_tool_call_is_reported_as_it_happens() -> None:
+    seen: list[tuple[int, str, bool, int]] = []
+    llm = FakeLLM(
+        [[_call("search_code", query="a")], [_call("save_patch_proposal", title="t", diff="d")]]
+    )
+    runner = AgentRunner(
+        llm,
+        SpyExecutor(),
+        on_tool_call=lambda record, state: seen.append(
+            (record.step, record.name, record.result.ok, state.total_tokens)
+        ),
+    )
+
+    runner.resume(runner.run("goal"), approved=False)
+
+    assert seen == [(1, "search_code", True, 15), (2, "save_patch_proposal", False, 30)]

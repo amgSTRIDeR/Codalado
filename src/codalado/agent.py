@@ -22,7 +22,7 @@ client's ``LLMError``; tool problems never raise. Domain layer: standard library
 
 import json
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 from codalado.agent_base import (
@@ -84,7 +84,9 @@ class AgentRunner:
         max_steps: int = DEFAULT_MAX_STEPS,
         max_total_tokens: int = DEFAULT_MAX_TOTAL_TOKENS,
         max_tool_output_chars: int = DEFAULT_MAX_TOOL_OUTPUT_CHARS,
+        on_tool_call: Callable[[ToolCallRecord, AgentState], None] | None = None,
     ) -> None:
+        """``on_tool_call`` sees every answered call as it happens (for progress output)."""
         for name, value in (
             ("max_steps", max_steps),
             ("max_total_tokens", max_total_tokens),
@@ -97,6 +99,7 @@ class AgentRunner:
         self._max_steps = max_steps
         self._max_total_tokens = max_total_tokens
         self._max_output = max_tool_output_chars
+        self._on_tool_call = on_tool_call
 
     def run(self, goal: str) -> AgentResult:
         state = AgentState(
@@ -224,9 +227,10 @@ class AgentRunner:
         )
 
     def _record(self, state: AgentState, call: ToolCall, result: ToolCallResult) -> None:
-        state.tool_calls.append(
-            ToolCallRecord(state.step_count, call.name, dict(call.arguments), result)
-        )
+        record = ToolCallRecord(state.step_count, call.name, dict(call.arguments), result)
+        state.tool_calls.append(record)
+        if self._on_tool_call is not None:
+            self._on_tool_call(record, state)
         payload: dict[str, Any] = {"ok": result.ok}
         if result.error is not None:
             payload["error"] = result.error

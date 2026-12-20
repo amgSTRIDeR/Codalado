@@ -21,6 +21,8 @@ from rich.table import Table
 from rich.text import Text
 
 from codalado import git, llm, ollama
+from codalado.agent import DEFAULT_MAX_STEPS, DEFAULT_MAX_TOTAL_TOKENS, AgentRunner
+from codalado.agent_base import AgentState, StopReason, ToolCallRecord
 from codalado.code_skills import code_skills
 from codalado.config import Config, ConfigError, LoadedConfig, LocalModelConfig, load_config
 from codalado.dev_tools import DevTools
@@ -30,7 +32,13 @@ from codalado.gateway import Choice, ExternalRequest, Gateway, Preview
 from codalado.grounded import GroundedResult, answer_from_chunks
 from codalado.hybrid import HybridRetriever
 from codalado.index import build_index, index_status
-from codalado.llm_base import ChatClient, ChatReply, LLMError
+from codalado.llm_base import ChatClient, ChatReply, LLMError, ToolCall
+from codalado.mcp_client import (
+    CODALADO_READ_ONLY_TOOLS,
+    McpConnectionError,
+    McpToolExecutor,
+    codalado_server_parameters,
+)
 from codalado.mcp_server import build_server
 from codalado.prompt_processor import make_optimizer, make_translator
 from codalado.retrieval_base import RetrievalError, RetrievedChunk, SearchFilters, SearchQuery
@@ -801,6 +809,95 @@ def mcp_serve(ctx: typer.Context) -> None:
         known_secrets=secret_env_values(os.environ),
     )
     build_server(tools, store).run("stdio")
+
+
+def _agent_executor(workspace: Path, config_path: Path | None) -> McpToolExecutor:
+    """Codalado's own MCP server in a child process, for the agent."""
+    return McpToolExecutor(
+        codalado_server_parameters(workspace, os.environ, config=config_path),
+        CODALADO_READ_ONLY_TOOLS,
+        known_secrets=secret_env_values(os.environ),
+    )
+
+
+def _short_json(value: Mapping[str, Any], limit: int = 160) -> str:
+    text = json.dumps(value, ensure_ascii=False)
+    return text if len(text) <= limit else f"{text[: limit - 1]}…"
+
+
+def _print_tool_call(record: ToolCallRecord, state: AgentState) -> None:
+    # Arguments and results come from the model and the project: literal text, never markup.
+    line = Text(f"Step {record.step}: {record.name} ", style="bold")
+    line.append(_short_json(record.arguments), style="")
+    outcome = "ok" if record.result.ok else record.result.error or "failed"
+    if record.result.truncated:
+        outcome += ", truncated"
+    line.append(f"  → {outcome} · {state.total_tokens} tokens", style="dim")
+    console.print(line)
+
+
+def _approve_tool_call(call: ToolCall) -> bool:
+    """Show the exact call waiting for approval; only an explicit yes runs it."""
+    console.print(Text(f"The agent wants to run {call.name}:", style="bold yellow"))
+    for name, value in call.arguments.items():
+        text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+        console.print(Panel(Text(text), title=name, title_align="left"))
+    try:
+        answer = console.input("Run it? [y/N]: ", markup=False)
+    except (EOFError, KeyboardInterrupt):
+        console.print()
+        answer = ""
+    approved = answer.strip().lower() in {"y", "yes"}
+    if not approved:
+        console.print(Text("Declined: the call was not run.", style="yellow"))
+    return approved
+
+
+@app.command()
+def agent(
+    ctx: typer.Context,
+    goal: Annotated[str, typer.Argument(help="What the agent should find out or change.")],
+    max_steps: Annotated[
+        int, typer.Option("--max-steps", min=1, max=30, help="Model requests at most.")
+    ] = DEFAULT_MAX_STEPS,
+    max_tokens: Annotated[
+        int,
+        typer.Option("--max-tokens", min=1000, help="Token budget of the whole run."),
+    ] = DEFAULT_MAX_TOTAL_TOKENS,
+) -> None:
+    """Work toward a goal with the local model and Codalado's MCP tools.
+
+    Searching and reading run on their own; saving a patch proposal needs your approval.
+    """
+    config = _load_config_or_exit(ctx).config
+    workspace = _workspace_or_exit()
+    client = _local_client(config.models.local)
+    try:
+        with _agent_executor(workspace, ctx.obj.config_path) as executor:
+            agent_runner = AgentRunner(
+                client,
+                executor,
+                max_steps=max_steps,
+                max_total_tokens=max_tokens,
+                on_tool_call=_print_tool_call,
+            )
+            with err_console.status(f"Working with {escape(client.model)}..."):
+                result = agent_runner.run(goal)
+            while result.stop_reason is StopReason.AWAITING_APPROVAL:
+                approved = _approve_tool_call(result.pending_call)  # type: ignore[arg-type]
+                with err_console.status(f"Working with {escape(client.model)}..."):
+                    result = agent_runner.resume(result, approved=approved)
+    except (LLMError, McpConnectionError) as exc:
+        err_console.print(f"[red]Error:[/red] {escape(str(exc))}")
+        raise typer.Exit(code=1) from exc
+    state = result.state
+    summary = f"{result.stop_reason} in {state.step_count} steps, {state.total_tokens} tokens"
+    if result.answer is not None:
+        console.print(Panel(Text(result.answer), title="Answer", title_align="left"))
+        console.print(Text(summary.capitalize(), style="dim"))
+        return
+    err_console.print(Text(f"Stopped: {summary}.", style="yellow"))
+    raise typer.Exit(code=1)
 
 
 def _print_grounded(result: GroundedResult) -> None:

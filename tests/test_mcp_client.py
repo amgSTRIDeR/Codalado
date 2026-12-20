@@ -7,6 +7,7 @@ from typing import Any
 
 import anyio
 import pytest
+from mcp import StdioServerParameters
 from mcp.server.mcpserver import MCPServer
 from mcp.types import ImageContent, TextContent, ToolAnnotations
 
@@ -18,6 +19,7 @@ from codalado.index import build_index
 from codalado.llm_base import ChatChunk, ChatReply, ToolCall, Usage
 from codalado.mcp_client import (
     CODALADO_READ_ONLY_TOOLS,
+    McpConnectionError,
     McpToolExecutor,
     codalado_server_parameters,
 )
@@ -250,3 +252,11 @@ def test_executor_talks_to_a_real_codalado_server_over_stdio(workspace: Path) ->
     assert names == {"search_code", "read_symbol_context", "save_patch_proposal"}
     assert result.ok
     assert result.content.startswith("shop/cart.py:1-2 function discount")
+
+
+@pytest.mark.parametrize("command", ["/nonexistent/server", "/bin/true"])
+def test_a_server_that_cannot_start_raises_a_connection_error(command: str) -> None:
+    executor = McpToolExecutor(StdioServerParameters(command=command), set(), call_timeout_s=5)
+
+    with pytest.raises(McpConnectionError, match="cannot connect"):
+        executor.__enter__()
