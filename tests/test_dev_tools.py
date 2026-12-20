@@ -356,3 +356,11 @@ def test_any_title_gives_a_safe_file_name(title: str) -> None:
 def test_patch_arguments_are_strict(fields: dict) -> None:
     with pytest.raises(ValidationError):
         PatchProposalArgs(**fields)
+
+
+def test_symbol_lines_match_the_index_after_a_form_feed(workspace: Path) -> None:
+    (workspace / "paged.py").write_text("x = 1\n\f\ndef later():\n    return 2\n")
+
+    result = _tools(workspace).read_symbol_context(ReadSymbolArgs(path="paged.py", symbol="later"))
+
+    assert result.content.split("\n")[:2] == ["paged.py:3-4 function later", "3 | def later():"]

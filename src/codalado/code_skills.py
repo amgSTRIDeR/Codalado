@@ -81,9 +81,15 @@ def read_text(workspace: Path, path: str, *, max_bytes: int = MAX_READ_BYTES) ->
     if b"\x00" in data:
         raise FileReadError(f"binary file: {path!r}")
     try:
-        return data.decode("utf-8").splitlines()
+        text = data.decode("utf-8")
     except UnicodeDecodeError:
         raise FileReadError(f"file is not UTF-8 text: {path!r}") from None
+    # Lines end at "\n" only, as in git, diffs and the index; str.splitlines() would also
+    # break at form feeds and Unicode separators and shift every later line number.
+    lines = text.split("\n")
+    if lines[-1] == "":
+        lines.pop()
+    return [line.removesuffix("\r") for line in lines]
 
 
 def _read_file(workspace: Path, args: ReadFileArgs) -> SkillResult:

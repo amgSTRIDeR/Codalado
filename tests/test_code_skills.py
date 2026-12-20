@@ -177,3 +177,14 @@ def test_read_file_reports_an_empty_file(workspace, registry) -> None:
 
     assert result.ok
     assert result.output == "empty.py is empty"
+
+
+@pytest.mark.parametrize("separator", ["\f", "\x0b", "\x1c", "\x85", " "])
+def test_read_file_counts_lines_like_git(workspace, registry, separator: str) -> None:
+    # str.splitlines() also breaks on these; git, diffs and the index count "\n" only.
+    (workspace / "paged.py").write_text(f"a = 1{separator}b = 2\r\nc = 3\n", newline="")
+
+    result = registry.invoke("read_file", {"path": "paged.py"}, _decline)
+
+    assert result.output.split("\n")[0] == "paged.py, lines 1-2 of 2:"
+    assert result.output.split("\n")[2] == "2 | c = 3"
