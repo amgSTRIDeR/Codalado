@@ -14,6 +14,7 @@ dependencies = [
     "tree-sitter>=0.27.0",
     "tree-sitter-python>=0.25.0",
     "numpy>=2.5.5",
+    "mcp>=2.4.0",
 ]
 
 [project.scripts]
