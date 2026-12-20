@@ -70,8 +70,8 @@ layers = [
     # Git queries run through the process adapter below.
     "git",
     # The SQLite index adapter uses the domain indexer's safe index directory.
-    "ollama | llm | runner | sqlite_index",
-    "explain",
+    "ollama | llm | runner | sqlite_index | mcp_server",
+    "explain | dev_tools",
     "tool_loop | code_skills",
     "gateway | index | grounded | agent",
     "router | session | usage | prompt_processor | skills | chunking | bm25 | structured | hybrid | search_eval",
@@ -114,6 +114,7 @@ source_modules = [
     "codalado.search_eval",
     "codalado.agent_base",
     "codalado.agent",
+    "codalado.dev_tools",
 ]
 forbidden_modules = [
     "codalado.cli",
@@ -139,7 +140,9 @@ forbidden_modules = [
 testpaths = ["tests"]
 # --disable-socket (pytest-socket): any test that reaches the network without
 # a mock fails instead of silently depending on Ollama or a cloud API.
-addopts = "-ra --disable-socket -m 'not real_llm'"
+# --allow-unix-socket: asyncio's event loop (in-process MCP tests) needs a local
+# socketpair; network sockets stay blocked.
+addopts = "-ra --disable-socket --allow-unix-socket -m 'not real_llm'"
 markers = [
     "real_llm: talks to a real Ollama daemon or external LLM; deselected by default",
 ]

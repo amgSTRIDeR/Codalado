@@ -23,6 +23,7 @@ from rich.text import Text
 from codalado import git, llm, ollama
 from codalado.code_skills import code_skills
 from codalado.config import Config, ConfigError, LoadedConfig, LocalModelConfig, load_config
+from codalado.dev_tools import DevTools
 from codalado.events import Delta, Done, Retry, ToolResult, ToolStart
 from codalado.explain import CodeExplanation, ExplainError, explain_file
 from codalado.gateway import Choice, ExternalRequest, Gateway, Preview
@@ -30,6 +31,7 @@ from codalado.grounded import GroundedResult, answer_from_chunks
 from codalado.hybrid import HybridRetriever
 from codalado.index import build_index, index_status
 from codalado.llm_base import ChatClient, ChatReply, LLMError
+from codalado.mcp_server import build_server
 from codalado.prompt_processor import make_optimizer, make_translator
 from codalado.retrieval_base import RetrievalError, RetrievedChunk, SearchFilters, SearchQuery
 from codalado.router import (
@@ -779,6 +781,26 @@ def search(
         console.print(line)
         first = next((text for text in hit.content.splitlines() if text.strip()), "")
         console.print(Text(f"    {first.strip()}"), overflow="ellipsis", no_wrap=True)
+
+
+mcp_app = typer.Typer(help="Serve Codalado's tools over MCP.", no_args_is_help=True)
+app.add_typer(mcp_app, name="mcp")
+
+
+@mcp_app.command("serve")
+def mcp_serve(ctx: typer.Context) -> None:
+    """Serve search, symbol reading and patch proposals over MCP on stdio."""
+    # stdout carries JSON-RPC only: errors and logs go to stderr.
+    config = _load_config_or_exit(ctx).config
+    workspace = _workspace_or_exit()
+    store = SqliteIndex(workspace)
+    tools = DevTools(
+        workspace,
+        HybridRetriever(store, _embedder(config)),
+        now=lambda: datetime.now(UTC),
+        known_secrets=secret_env_values(os.environ),
+    )
+    build_server(tools, store).run("stdio")
 
 
 def _print_grounded(result: GroundedResult) -> None:
