@@ -228,20 +228,24 @@ def test_agent_over_mcp_searches_then_pauses_before_saving_a_patch(workspace: Pa
 
 def test_server_parameters_run_codalado_without_a_shell_or_secrets(workspace: Path) -> None:
     environ = {"PATH": "/usr/bin", "ANTHROPIC_API_KEY": "sk-secret", "HOME": "/home/u"}
+    here = workspace / "shop"
 
     params = codalado_server_parameters(
-        workspace, environ, python="/venv/bin/python", config=Path("my.yaml")
+        here, environ, python="/venv/bin/python", config=Path("conf/dev.yaml")
     )
 
     assert params.command == "/venv/bin/python"
-    assert params.args == ["-m", "codalado", "--config", "my.yaml", "mcp", "serve"]
-    assert params.cwd == workspace
+    # The server loads the same config as the caller: same directory, absolute path.
+    config = str(here / "conf" / "dev.yaml")
+    assert params.args == ["-m", "codalado", "--config", config, "mcp", "serve"]
+    assert params.cwd == here
     assert params.env == {"PATH": "/usr/bin", "HOME": "/home/u"}
 
 
 def test_executor_talks_to_a_real_codalado_server_over_stdio(workspace: Path) -> None:
     subprocess.run(["git", "init", "-q"], cwd=workspace, check=True, timeout=30)  # noqa: S603, S607 - test setup
-    params = codalado_server_parameters(workspace, os.environ)
+    # Started from a subdirectory, as the agent may be: git finds the project root.
+    params = codalado_server_parameters(workspace / "shop", os.environ)
 
     with McpToolExecutor(params, CODALADO_READ_ONLY_TOOLS, call_timeout_s=30) as executor:
         names = {spec.name for spec in executor.list_tools()}

@@ -128,7 +128,9 @@ Each step sends the whole conversation and the executor's tools to the model:
   that cannot start or closes while connecting → `McpConnectionError`. Results are redacted and cut
   like the server's; non-text blocks become `[non-text content omitted]`.
 - `codalado_server_parameters` starts `python -m codalado [--config FILE] mcp serve`: an argument
-  list, no shell, `without_secret_env`, `cwd` = the workspace. The SDK spawns this process: a
+  list, no shell, `without_secret_env`, `cwd` = the agent's own directory inside the project (so
+  the server loads the same `./config.yaml`; a relative `--config` is made absolute against it; git
+  finds the project root). The SDK spawns this process: a
   documented exception to "only `runner` starts processes".
 
 ### CLI (`codalado agent GOAL`)

@@ -52,19 +52,23 @@ def _leaves(error: BaseException) -> list[BaseException]:
 
 
 def codalado_server_parameters(
-    workspace: Path,
+    cwd: Path,
     environ: Mapping[str, str],
     *,
     python: str = sys.executable,
     config: Path | None = None,
 ) -> StdioServerParameters:
-    """How to start ``codalado mcp serve`` for ``workspace``: no shell, no credentials."""
-    options = ["--config", str(config)] if config is not None else []
+    """How to start ``codalado mcp serve`` from ``cwd`` (inside the project): no shell, no keys.
+
+    The caller's directory, not the project root, so the server finds the same
+    ``./config.yaml`` and resolves a relative ``config`` the same way; git finds the root.
+    """
+    options = ["--config", str(cwd / config)] if config is not None else []
     return StdioServerParameters(
         command=python,
         args=["-m", "codalado", *options, "mcp", "serve"],
         env=without_secret_env(environ),
-        cwd=workspace,
+        cwd=cwd,
     )
 
 

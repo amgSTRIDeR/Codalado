@@ -74,12 +74,14 @@ def script(repo: Path, monkeypatch: pytest.MonkeyPatch):
     def use(replies: list[str | list[ToolCall] | Exception]) -> None:
         monkeypatch.setattr(cli, "_local_client", lambda _config: FakeLLM(replies))
 
-    def executor(workspace: Path, _config: Path | None) -> McpToolExecutor:
-        store = SqliteIndex(workspace)
+    def executor(cwd: Path, config: Path | None) -> McpToolExecutor:
+        use.started.append((cwd, config))
+        store = SqliteIndex(repo)
         now = datetime(2026, 12, 20, 10, 30, tzinfo=UTC)
-        tools = DevTools(workspace, HybridRetriever(store, None), now=lambda: now)
+        tools = DevTools(repo, HybridRetriever(store, None), now=lambda: now)
         return McpToolExecutor(build_server(tools, store), CODALADO_READ_ONLY_TOOLS)
 
+    use.started = []
     monkeypatch.setattr(cli, "_agent_executor", executor)
     return use
 
@@ -160,3 +162,18 @@ def test_a_failed_step_shows_the_start_of_its_reason(script) -> None:
 
     assert "invalid_diff" in result.stderr
     assert "hunk is shorter than its header says" in result.stderr
+
+
+def test_the_server_starts_where_the_agent_was_started(
+    repo: Path, script, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Started in the project root, the server would resolve ./config.yaml and a relative
+    # --config against another directory than the agent did.
+    (repo / "shop" / "conf.yaml").write_text("{}\n")
+    monkeypatch.chdir(repo / "shop")
+    script(["done"])
+
+    result = runner.invoke(app, ["--config", "conf.yaml", "agent", "goal"])
+
+    assert result.exit_code == 0, result.output
+    assert script.started == [((repo / "shop").resolve(), Path("conf.yaml"))]

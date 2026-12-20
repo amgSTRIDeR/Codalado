@@ -811,10 +811,10 @@ def mcp_serve(ctx: typer.Context) -> None:
     build_server(tools, store).run("stdio")
 
 
-def _agent_executor(workspace: Path, config_path: Path | None) -> McpToolExecutor:
-    """Codalado's own MCP server in a child process, for the agent."""
+def _agent_executor(cwd: Path, config_path: Path | None) -> McpToolExecutor:
+    """Codalado's own MCP server in a child process, started where the agent was."""
     return McpToolExecutor(
-        codalado_server_parameters(workspace, os.environ, config=config_path),
+        codalado_server_parameters(cwd, os.environ, config=config_path),
         CODALADO_READ_ONLY_TOOLS,
         known_secrets=secret_env_values(os.environ),
     )
@@ -874,10 +874,10 @@ def agent(
     Searching and reading run on their own; saving a patch proposal needs your approval.
     """
     config = _load_config_or_exit(ctx).config
-    workspace = _workspace_or_exit()
+    _workspace_or_exit()  # fail early outside a git repository
     client = _local_client(config.models.local)
     try:
-        with _agent_executor(workspace, ctx.obj.config_path) as executor:
+        with _agent_executor(Path.cwd(), ctx.obj.config_path) as executor:
             agent_runner = AgentRunner(
                 client,
                 executor,
