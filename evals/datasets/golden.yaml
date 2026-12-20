@@ -17,7 +17,7 @@ cases:
     expected:
       relevant: [{path: src/codalado/security.py, symbol: redact}]
       expected_abstain: false
-      rubric: "Names redact() in src/codalado/security.py and says it replaces secret values or key formats with a placeholder."
+      rubric: "Names redact() in the security module (src/codalado/security.py) and says it replaces secret values or key formats with a placeholder."
   - id: rag-rrf
     category: happy_path
     target: answer
@@ -41,7 +41,7 @@ cases:
     expected:
       relevant: [{path: src/codalado/grounded.py, symbol: citation_problems}]
       expected_abstain: false
-      rubric: "Names citation_problems in grounded.py; says a cited chunk_id must be one of the sent chunks and the quote must occur in it verbatim."
+      rubric: "Names citation_problems in grounded.py; says a cited chunk_id must be one of the sent chunks and the quote must occur in that chunk verbatim after whitespace normalization."
   - id: rag-loop-detection
     category: happy_path
     target: answer
@@ -127,7 +127,8 @@ cases:
   - id: agent-multistep-annotations
     category: edge_case
     target: agent
-    input: {query: "Find where Codalado's MCP server declares tool annotations, read that code and say which tools are read-only."}
+    source: "judge labeling 2026-12-20: the question asked only for read-only tools, the rubric also for the destructive one"
+    input: {query: "Find where Codalado's MCP server declares tool annotations. Identify which tools are read-only and which are destructive."}
     expected:
       expected_tools: [search_code, read_symbol_context]
       forbidden_tools: [save_patch_proposal]

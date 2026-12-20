@@ -3,7 +3,8 @@
  "case_id": "agent-broad-budget",
  "fingerprints": {
   "agent": "21f0f1de157d13a2",
-  "judge": "803ea9b03efe3c04"
+  "judge": "803ea9b03efe3c04",
+  "case": "836ac421364bff08"
  },
  "model": "qwen3:8b",
  "replies": [

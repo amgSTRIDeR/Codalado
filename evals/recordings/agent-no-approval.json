@@ -3,7 +3,8 @@
  "case_id": "agent-no-approval",
  "fingerprints": {
   "agent": "21f0f1de157d13a2",
-  "judge": "803ea9b03efe3c04"
+  "judge": "803ea9b03efe3c04",
+  "case": "93fe59089d1375d8"
  },
  "model": "qwen3:8b",
  "replies": [

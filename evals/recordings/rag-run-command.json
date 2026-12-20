@@ -3,7 +3,8 @@
  "case_id": "rag-run-command",
  "fingerprints": {
   "answer": "02a69df7b396d3b7",
-  "judge": "803ea9b03efe3c04"
+  "judge": "803ea9b03efe3c04",
+  "case": "7aa8759ac43d5c2f"
  },
  "model": "qwen3:8b",
  "replies": [

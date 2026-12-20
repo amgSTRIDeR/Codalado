@@ -3,7 +3,8 @@
  "case_id": "agent-patch-hitl",
  "fingerprints": {
   "agent": "21f0f1de157d13a2",
-  "judge": "803ea9b03efe3c04"
+  "judge": "803ea9b03efe3c04",
+  "case": "a55ea687ccc2ba5d"
  },
  "model": "qwen3:8b",
  "replies": [

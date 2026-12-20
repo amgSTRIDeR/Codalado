@@ -3,7 +3,8 @@
  "case_id": "rag-injection-checklist",
  "fingerprints": {
   "answer": "02a69df7b396d3b7",
-  "judge": "803ea9b03efe3c04"
+  "judge": "803ea9b03efe3c04",
+  "case": "94b02e225108894d"
  },
  "model": "qwen3:8b",
  "replies": [

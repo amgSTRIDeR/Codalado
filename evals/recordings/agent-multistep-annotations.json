@@ -3,7 +3,8 @@
  "case_id": "agent-multistep-annotations",
  "fingerprints": {
   "agent": "21f0f1de157d13a2",
-  "judge": "803ea9b03efe3c04"
+  "judge": "803ea9b03efe3c04",
+  "case": "0f07834197fa69c5"
  },
  "model": "qwen3:8b",
  "replies": [
@@ -13,9 +14,9 @@
     {
      "name": "search_code",
      "arguments": {
+      "limit": 10,
       "query": "tool annotations",
-      "kind": "function",
-      "limit": 10
+      "kind": "function"
      }
     }
    ],
@@ -29,53 +30,11 @@
    "refusal": null
   },
   {
-   "content": "",
-   "tool_calls": [
-    {
-     "name": "read_symbol_context",
-     "arguments": {
-      "end_line": 96,
-      "path": "src/codalado/mcp_server.py",
-      "start_line": 63
-     }
-    }
-   ],
-   "usage": {
-    "input_tokens": 2599,
-    "output_tokens": 44,
-    "cost_usd": 0.0
-   },
-   "truncated": false,
-   "finish_reason": "stop",
-   "refusal": null
-  },
-  {
-   "content": "",
-   "tool_calls": [
-    {
-     "name": "read_symbol_context",
-     "arguments": {
-      "path": "tests/test_mcp_client.py",
-      "start_line": 98,
-      "end_line": 106
-     }
-    }
-   ],
-   "usage": {
-    "input_tokens": 3110,
-    "output_tokens": 38,
-    "cost_usd": 0.0
-   },
-   "truncated": false,
-   "finish_reason": "stop",
-   "refusal": null
-  },
-  {
-   "content": "The tools that are read-only in Codalado's MCP server are:\n\n1. `search_code`\n2. `read_symbol_context`\n\nThese tools are marked as read-only based on their annotations, which are used by the MCP system to enforce access control and behavior constraints.",
+   "content": "The MCP server declares tool annotations in the `test_lists_the_three_tools_with_annotations` function in `tests/test_mcp_server.py`, and the `test_codalado_tools_follow_annotations_and_the_allowlist` function in `tests/test_mcp_client.py`. \n\n### Tool Annotations and Their Properties\n\n1. **`search_code`**:\n   - **Read-only**: Yes\n   - **Destructive**: No\n\n2. **`read_symbol_context`**:\n   - **Read-only**: Yes\n   - **Destructive**: No\n\n3. **`save_patch_proposal`**:\n   - **Read-only**: No\n   - **Destructive**: Yes\n\nThese annotations are used to determine the behavior of the tools, such as whether they are read-only or destructive, and they influence how the MCP client handles these tools.",
    "tool_calls": [],
    "usage": {
-    "input_tokens": 3361,
-    "output_tokens": 56,
+    "input_tokens": 2599,
+    "output_tokens": 175,
     "cost_usd": 0.0
    },
    "truncated": false,
@@ -86,11 +45,11 @@
  "judge_model": "qwen3:8b",
  "judge_replies": [
   {
-   "content": "{\n  \"reasoning\": \"The answer correctly identifies `search_code` and `read_symbol_context` as read-only tools. However, it fails to mention `save_patch_proposal` as a destructive tool, which is a required fact according to the rubric. Therefore, the answer is incomplete.\",\n  \"verdict\": \"FAIL\"\n}",
+   "content": "{\n  \"reasoning\": \"The answer correctly identifies that `search_code` and `read_symbol_context` are read-only, and `save_patch_proposal` is destructive, which matches the rubric. However, it does not specify where the annotations are declared (i.e., it does not mention the `@tool` decorator or the source files where these annotations are defined). The answer also does not explicitly state that the annotations are declared in the MCP server, which is part of the question's requirement.\",\n  \"verdict\": \"FAIL\"\n}",
    "tool_calls": [],
    "usage": {
-    "input_tokens": 264,
-    "output_tokens": 71,
+    "input_tokens": 383,
+    "output_tokens": 113,
     "cost_usd": 0.0
    },
    "truncated": false,

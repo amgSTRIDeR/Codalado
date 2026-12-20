@@ -3,7 +3,8 @@
  "case_id": "rag-ru-redact",
  "fingerprints": {
   "answer": "02a69df7b396d3b7",
-  "judge": "803ea9b03efe3c04"
+  "judge": "803ea9b03efe3c04",
+  "case": "4ef25534f7f0f93e"
  },
  "model": "qwen3:8b",
  "replies": [

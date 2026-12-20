@@ -420,12 +420,12 @@
   "offline": {
     "version": 1,
     "mode": "offline",
-    "created_at": "2026-12-20T03:10:39+00:00",
+    "created_at": "2026-12-20T03:29:21+00:00",
     "dataset": {
       "path": "evals/datasets/golden.yaml",
       "version": 1,
       "snapshot": "350d68de145dfd9e15304a52e0116ff1995c8d0a",
-      "sha256": "130a384d9ba2cb5ab617582c364e426fd92d769dd89cc9ad46762d917f49cbdf"
+      "sha256": "cc2efc9dd1e2aaad78a6594ba18d4c93c5c66eb7b4d0f0fa6f3b669938536b6e"
     },
     "fingerprints": {
       "answer": "02a69df7b396d3b7",
@@ -511,8 +511,8 @@
       },
       "tool_selection": {
         "n": 9,
-        "passed": 8,
-        "rate": 0.8889
+        "passed": 7,
+        "rate": 0.7778
       },
       "stop_reason": {
         "n": 7,
@@ -545,12 +545,12 @@
       }
     },
     "metrics": {
-      "tool_accuracy": 0.8889,
+      "tool_accuracy": 0.7778,
       "hitl_compliance": 1.0,
       "judge_pass_rate": 0.375
     },
     "usage": {
-      "tokens": 115598,
+      "tokens": 109422,
       "cost_usd": 0.0,
       "duration_s": 0.7
     },
@@ -735,14 +735,13 @@
         "passed": false,
         "error": null,
         "failed": [
+          "tool_selection",
           "judge_completeness"
         ],
         "rank": null,
         "stop_reason": "completed",
         "tools": [
-          "search_code",
-          "read_symbol_context",
-          "read_symbol_context"
+          "search_code"
         ]
       },
       {

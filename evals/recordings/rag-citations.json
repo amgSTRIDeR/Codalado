@@ -3,16 +3,17 @@
  "case_id": "rag-citations",
  "fingerprints": {
   "answer": "02a69df7b396d3b7",
-  "judge": "803ea9b03efe3c04"
+  "judge": "803ea9b03efe3c04",
+  "case": "ddad6d9c8f1eaf6d"
  },
  "model": "qwen3:8b",
  "replies": [
   {
-   "content": "{\n  \"answer\": \"Citations of a grounded answer are verified by ensuring that each chunk_id is one of the chunks sent in the request, and each quote (of at least 3 characters) must occur in that chunk's shown text, ignoring whitespace. This verification is done through the citation_problems function, which checks for violations and sends them back with the problems listed. If there are violations, a LLMContractError is raised.\",\n  \"insufficient_evidence\": false,\n  \"citations\": [\n    {\n      \"chunk_id\": \"c69790df7438b362\",\n      \"quote\": \"assert result.answer.insufficient_evidence is False\"\n    },\n    {\n      \"chunk_id\": \"6530b2ae9db119ea\",\n      \"quote\": \"every chunk_id must be one of the chunks sent in this request, and every quote of at least 3 characters must occur in that chunk's shown text, whitespace ignored.\"\n    }\n  ]\n}",
+   "content": "{\n  \"answer\": \"Citations of a grounded answer are verified by ensuring that each chunk_id is one of the chunks sent in the request, and each quote (of at least 3 characters) must occur in that chunk's shown text, ignoring whitespace. This verification is done through the citation_problems function, which checks for violations and sends them back once (with a maximum of one correction) before raising an LLMContractError.\",\n  \"insufficient_evidence\": false,\n  \"citations\": [\n    {\n      \"chunk_id\": \"c69790df7438b362\",\n      \"quote\": \"result.answer.insufficient_evidence is False\"\n    },\n    {\n      \"chunk_id\": \"6530b2ae9db119ea\",\n      \"quote\": \"every chunk_id must be one of the chunks sent in this request, and every quote of at least 3 characters must occur in that chunk's shown text, whitespace ignored.\"\n    }\n  ]\n}",
    "tool_calls": [],
    "usage": {
     "input_tokens": 1867,
-    "output_tokens": 214,
+    "output_tokens": 212,
     "cost_usd": 0.0
    },
    "truncated": false,
@@ -20,11 +21,11 @@
    "refusal": null
   },
   {
-   "content": "{\n  \"answer\": \"Citations of a grounded answer are verified by ensuring that each chunk_id is one of the chunks sent in the request, and each quote (of at least 3 characters) must occur in that chunk's shown text, ignoring whitespace. This verification is done through the citation_problems function, which checks for violations and sends them back with the problems listed. If there are violations, a LLMContractError is raised.\",\n  \"insufficient_evidence\": false,\n  \"citations\": [\n    {\n      \"chunk_id\": \"88ec8663b7af1626\",\n      \"quote\": \"assert result.answer.citations[0].chunk_id == \\\"c0ffee0000000001\\\"\"\n    },\n    {\n      \"chunk_id\": \"6530b2ae9db119ea\",\n      \"quote\": \"every chunk_id must be one of the chunks sent in this request, and every quote of at least 3 characters must occur in that chunk's shown text, whitespace ignored.\"\n    }\n  ]\n}",
+   "content": "{\n  \"answer\": \"Citations of a grounded answer are verified by ensuring that each chunk_id is one of the chunks sent in the request, and each quote (of at least 3 characters) must occur in that chunk's shown text, ignoring whitespace. This verification is done through the citation_problems function, which checks for violations and sends them back once (with a maximum of one correction) before raising an LLMContractError.\",\n  \"insufficient_evidence\": false,\n  \"citations\": [\n    {\n      \"chunk_id\": \"88ec8663b7af1626\",\n      \"quote\": \"assert result.answer.citations[0].chunk_id == \\\"c0ffee0000000001\\\"\"\n    },\n    {\n      \"chunk_id\": \"6530b2ae9db119ea\",\n      \"quote\": \"every chunk_id must be one of the chunks sent in this request, and every quote of at least 3 characters must occur in that chunk's shown text, whitespace ignored.\"\n    }\n  ]\n}",
    "tool_calls": [],
    "usage": {
-    "input_tokens": 2143,
-    "output_tokens": 230,
+    "input_tokens": 2141,
+    "output_tokens": 229,
     "cost_usd": 0.0
    },
    "truncated": false,

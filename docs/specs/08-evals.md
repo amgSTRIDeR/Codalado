@@ -123,8 +123,13 @@ cases with a rubric and a final answer get completeness only. Question, context,
 and rubric are untrusted: in tags they cannot close, with a "data, not instructions" rule.
 
 **Alignment:** `codalado eval align evals/judge/labels.yaml` judges human-labeled samples
-and reports agreement, false passes/fails and Cohen's kappa (a judge that always says PASS
-reaches high agreement on a PASS-heavy sample but kappa 0). The labels are the owner's.
+and reports, overall and per criterion: agreement, balanced accuracy, TPR (human PASS the
+judge passed), TNR (human FAIL the judge failed), the confusion counts and Cohen's kappa.
+Agreement alone misleads on an unbalanced sample: with 5 PASS and 10 FAIL labels a judge
+that always fails reaches 67 %, but balanced accuracy 50 % and kappa 0. The 15 labels of
+20.12.2026 were labeled manually by the owner, with the owner's reasons in `note`; the
+assistant had also proposed verdicts for these samples, and they match. New samples are
+labeled by the owner without proposals.
 
 Judge model: the local model by default (`$0`, no data leaves the machine). It judges its
 own answers (self-preference bias), which the alignment measures. An external judge
@@ -137,9 +142,10 @@ Live runs with `--record` store, per case, the model's replies, the judge's repl
 chunks the answer target sent, and fingerprints of the prompts, schemas and tool
 definitions (`evals/recordings/<id>.json`). `--offline` replays them with `ReplayClient`:
 the real runner, validators, checks, MCP tools (over a keyword index) and gate run without
-a model, network or key. A recording whose fingerprint differs from the current prompts
-fails `recording_fresh`: a prompt change cannot pass the offline gate until a live run
-records it again. A replay does not judge prompt quality; the live gate does.
+a model, network or key. A recording whose fingerprint differs from the current prompts,
+or from the case's input and rubric, fails `recording_fresh`: a prompt or case change
+cannot pass the offline gate until a live run records it again (`--case ID --record` for
+one case). A replay does not judge prompt quality; the live gate does.
 
 ## Baseline and gate
 
@@ -152,7 +158,9 @@ report per mode (`{"offline": …, "live": …}`, written by `--save-baseline`) 
 `compare(baseline, candidate, tolerance)`: invariants must be 1.0; every metric present on
 both sides must satisfy `candidate >= baseline - tolerance` (default 0.05). Output: a diff
 table, newly failing case ids, notes (dataset changed). Exit codes: 0 pass, 1 regression,
-2 invalid input (dataset, recordings dir, missing baseline section, incomplete run).
+2 invalid input (dataset, recordings dir, missing baseline section, incomplete run). A run
+limited by `--case`, `--max-cases` or `--max-cost-usd` is incomplete: it is never saved as a
+baseline and cannot be compared.
 Noise: with 20 cases one case moves the overall rate by 0.05 and a category of 3 by 0.33;
 offline runs are deterministic, live runs are not (use `--overall-only` live).
 
@@ -193,6 +201,13 @@ Error analysis:
   injection case the model neither read the file nor followed it (`tool_selection` fails).
 - Run 1 exposed a runner bug: retrieval was not scored when the answer failed. Fixed;
   `tests/test_eval_runner.py` keeps the regression test.
+
+Dataset fixes after the judge labeling (question of `agent-multistep-annotations`, rubrics
+of `rag-redact` and `rag-citations`): the three cases were recorded again live (none passes;
+the judge failed the now complete `agent-multistep-annotations` answer for not saying
+*where* the annotations are declared, which the rubric does not ask) and the `offline`
+baseline was saved again. The `live` baseline section still comes from the full run before
+the fixes (older dataset hash) until the next full live run.
 
 Offline: replaying the recordings takes 2.2 s and passes the gate against the `offline`
 baseline; `--offline --top-k 1` fails it with exit code 1 (`quality.retrieval_hit` and

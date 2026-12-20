@@ -3,7 +3,8 @@
  "case_id": "rag-loop-detection",
  "fingerprints": {
   "answer": "02a69df7b396d3b7",
-  "judge": "803ea9b03efe3c04"
+  "judge": "803ea9b03efe3c04",
+  "case": "19ddbfd9b5c7b7ca"
  },
  "model": "qwen3:8b",
  "replies": [
