@@ -222,6 +222,19 @@ TNR 75 %). The three misses show two patterns:
 At the lower edge of the 80–85 % target, on a sample too small for a tight estimate
 (15 samples; one sample moves agreement by 7 points).
 
+Hold-out (`evals/judge/holdout.yaml`, 6 samples labeled blind by the owner, 3 of them live
+answers edited with one plausible wrong detail; report
+`evals/judge/alignment-holdout-qwen3-8b-2026-12-20.json`): agreement 50 %, balanced
+accuracy 38 %, kappa −0.29. The judge passed `1/(50 + rank)` for `1/(60 + rank)` and "two
+more repeats" for one, and failed a complete answer for something the rubric does not ask.
+The 80 % on the tuning samples was optimistic: on all 21 samples the judge agrees on 15.
+
+Rejected prompt revision (20.12.2026): ask the judge to quote the answer, compare names and
+numbers exactly and judge completeness on the rubric's facts only. It removed the false
+FAILs but added false PASSes: 15 of 21 again, with 6 false PASS instead of 4. The model
+quoted the wrong number and still called it consistent, so wording alone does not make an
+8B judge compare detail by detail.
+
 Offline: replaying the recordings takes 2.2 s and passes the gate against the `offline`
 baseline; `--offline --top-k 1` fails it with exit code 1 (`quality.retrieval_hit` and
 `retrieval.lexical.recall_at_k` 0.667 → 0.444, MRR 0.537 → 0.444).
