@@ -357,13 +357,16 @@ def test_runs_stop_within_max_steps_and_never_run_unapproved_tools(
     runner = AgentRunner(llm, executor, max_steps=max_steps)
 
     result = runner.run("goal")
+    decisions = 0
     for _ in range(declines):
         if result.stop_reason is not StopReason.AWAITING_APPROVAL:
             break
         result = runner.resume(result, approved=False)
+        decisions += 1
 
-    assert result.state.step_count <= max_steps
-    assert len(llm.requests) <= max_steps
+    # One reply to each user decision may go past the limit, never more.
+    assert result.state.step_count <= max_steps + decisions
+    assert len(llm.requests) <= max_steps + decisions
     assert all(name == "search_code" for name, _ in executor.calls)
 
 
@@ -415,3 +418,28 @@ def test_a_final_answer_over_the_budget_is_kept() -> None:
     assert result.stop_reason is StopReason.COMPLETED
     assert result.answer == "the answer"
     assert result.state.total_tokens == 120
+
+
+@pytest.mark.parametrize("approved", [True, False])
+def test_the_model_answers_a_decision_made_on_the_last_step(approved: bool) -> None:
+    llm = FakeLLM([[_call("save_patch_proposal", title="fix", diff="d")], "reported"])
+    runner = AgentRunner(llm, SpyExecutor(), max_steps=1)
+    paused = runner.run("goal")
+
+    result = runner.resume(paused, approved=approved)
+
+    assert result.stop_reason is StopReason.COMPLETED
+    assert result.answer == "reported"
+    assert result.state.step_count == 2
+
+
+def test_after_the_reply_to_a_decision_the_step_limit_holds() -> None:
+    llm = FakeLLM(
+        [[_call("save_patch_proposal", title="fix", diff="d")], [_call("search_code", query="a")]]
+    )
+    runner = AgentRunner(llm, SpyExecutor(), max_steps=1)
+
+    result = runner.resume(runner.run("goal"), approved=True)
+
+    assert result.stop_reason is StopReason.MAX_STEPS_REACHED
+    assert result.state.step_count == 2

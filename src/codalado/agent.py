@@ -3,7 +3,8 @@
 Each step sends the whole conversation to the model with the executor's tools.
 The runner, not the model, decides what runs:
 
-* ``max_steps`` model requests at most → ``max_steps_reached``;
+* ``max_steps`` model requests at most → ``max_steps_reached``; after each approval
+  decision the model gets one more request to reply to it, even past the limit;
 * ``max_total_tokens`` over all requests (input + output; estimated as chars / 4
   when the provider reports no usage) → ``budget_exceeded`` instead of running the
   calls of a step that went over it; a final answer is kept. The history is resent
@@ -136,9 +137,11 @@ class AgentRunner:
                     error="not_executed",
                 ),
             )
-        return self._loop(result.state)
+        # The model always gets one reply to the user's decision, even after its last step:
+        # an approved write is never left unreported. Each such step needs a human decision.
+        return self._loop(result.state, reply_to_decision=True)
 
-    def _loop(self, state: AgentState) -> AgentResult:
+    def _loop(self, state: AgentState, *, reply_to_decision: bool = False) -> AgentResult:
         specs = {spec.name: spec for spec in self._executor.list_tools()}
         tools = [
             {
@@ -152,8 +155,9 @@ class AgentRunner:
             for spec in specs.values()
         ]
         while True:
-            if state.step_count >= self._max_steps:
+            if state.step_count >= self._max_steps and not reply_to_decision:
                 return AgentResult(StopReason.MAX_STEPS_REACHED, None, state)
+            reply_to_decision = False
             reply = self._request(state.messages, tools)
             state.step_count += 1
             if reply.usage is not None:
