@@ -8,7 +8,7 @@ import sys
 import tempfile
 import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any
@@ -37,6 +37,7 @@ from codalado.eval_runner import (
     CaseModels,
     CaseResult,
     EvalEnvironment,
+    case_fingerprint,
     prompt_fingerprints,
     run_suite,
 )
@@ -46,7 +47,7 @@ from codalado.gateway import Choice, ExternalRequest, Gateway, Preview
 from codalado.grounded import GroundedResult, answer_from_chunks
 from codalado.hybrid import HybridRetriever
 from codalado.index import build_index, index_status
-from codalado.judge import LLMJudge, alignment, parse_labels
+from codalado.judge import Alignment, LLMJudge, alignment, alignment_by_criterion, parse_labels
 from codalado.llm_base import ChatClient, ChatReply, LLMError, ToolCall
 from codalado.mcp_client import (
     CODALADO_READ_ONLY_TOOLS,
@@ -1130,6 +1131,13 @@ def _replayed_models(
         return CaseModels(ReplayClient("replay", []), None, stale=f"no recording {path}")
     except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
         return CaseModels(ReplayClient("replay", []), None, stale=f"unreadable {path}: {exc}")
+    if recording.fingerprints.get("case") != case_fingerprint(case):
+        return CaseModels(
+            ReplayClient(recording.model, []),
+            None,
+            stale=f"the case changed since {path} was recorded: "
+            "record it again with a live run (--record)",
+        )
     roles = [case.target] + (["judge"] if use_judge and recording.judge_replies else [])
     changed = [role for role in roles if recording.fingerprints.get(role) != fingerprints[role]]
     if changed:
@@ -1154,7 +1162,11 @@ def _save_recording(
     case = result.case
     recording = CaseRecording(
         case_id=case.id,
-        fingerprints={case.target: fingerprints[case.target], "judge": fingerprints["judge"]},
+        fingerprints={
+            case.target: fingerprints[case.target],
+            "judge": fingerprints["judge"],
+            "case": case_fingerprint(case),
+        },
         model=model,
         replies=result.replies,
         judge_model=judge_model if result.judge_replies else None,
@@ -1302,6 +1314,8 @@ def eval_run(
         if unknown:
             raise _eval_input_error(f"Unknown case id(s): {', '.join(unknown)}")
         cases = [case for case in cases if case.id in set(case_ids)]
+    # Cases left out by --case count as skipped: the report is not a complete run.
+    unselected = [case.id for case in golden.cases if case not in cases]
     baseline = (
         _baseline_section(compare_with, "offline" if offline else "live")
         if compare_with is not None
@@ -1377,12 +1391,18 @@ def eval_run(
         "embedding_model": embedding_model,
         "top_k_override": top_k,
     }
+    run = replace(run, skipped=run.skipped + unselected)
     report = build_report(run, meta, duration_s=time.monotonic() - started)
     _print_eval_report(report)
     if report_path is not None:
         text = json.dumps(report, ensure_ascii=False, indent=2)
         report_path.write_text(text + "\n", encoding="utf-8")
     if save_baseline is not None:
+        if report["summary"]["skipped"]:
+            raise _eval_input_error(
+                f"Not saved as a baseline: the run is incomplete "
+                f"({report['summary']['skipped']} case(s) skipped)"
+            )
         _save_baseline(save_baseline, report)
     if baseline is None:
         return
@@ -1421,6 +1441,9 @@ def eval_align(
         rows.append({"id": sample.id, "criterion": sample.criterion, "label": sample.label,
                      "verdict": verdict.verdict, "reasoning": verdict.reasoning})
     result = alignment([(row["label"], row["verdict"]) for row in rows])
+    by_criterion = alignment_by_criterion(
+        [(row["criterion"], row["label"], row["verdict"]) for row in rows]
+    )
     table = Table(title=f"Judge alignment: {local.model}")
     for column in ("Sample", "Criterion", "Human", "Judge", ""):
         table.add_column(column)
@@ -1428,15 +1451,43 @@ def eval_align(
         mark = "✓" if row["label"] == row["verdict"] else "✗"
         table.add_row(row["id"], row["criterion"], row["label"], row["verdict"], mark)
     console.print(table)
+
+    def share(value: float | None) -> str:
+        return "-" if value is None else f"{value:.0%}"
+
+    summary = Table(title="Agreement by criterion")
+    for column in ("Criterion", "n", "Agreement", "Balanced", "TPR (PASS)", "TNR (FAIL)",
+                   "Judge PASS / human FAIL", "Judge FAIL / human PASS", "Kappa"):
+        summary.add_column(column)
+    for name, entry in [*by_criterion.items(), ("all", result)]:
+        summary.add_row(
+            name, str(entry.n), share(entry.agreement), share(entry.balanced_accuracy),
+            share(entry.pass_recall), share(entry.fail_recall), str(entry.false_pass),
+            str(entry.false_fail), f"{entry.kappa:.2f}",
+        )
+    console.print(summary)
     console.print(
-        f"Agreement: {result.agreement:.0%} ({result.n} samples) · Cohen's kappa: "
-        f"{result.kappa:.2f} · judge passed bad answers: {result.false_pass} · "
-        f"judge failed good answers: {result.false_fail}",
+        f"Agreement: {result.agreement:.0%} ({result.n} samples) · Balanced accuracy: "
+        f"{result.balanced_accuracy:.0%} · Cohen's kappa: {result.kappa:.2f}",
         markup=False,
     )
     if report_path is not None:
+
+        def metrics(entry: Alignment) -> dict[str, Any]:
+            return {
+                **asdict(entry),
+                "pass_recall": entry.pass_recall,
+                "fail_recall": entry.fail_recall,
+                "balanced_accuracy": entry.balanced_accuracy,
+            }
+
         text = json.dumps(
-            {"judge_model": local.model, "alignment": asdict(result), "samples": rows},
+            {
+                "judge_model": local.model,
+                "alignment": metrics(result),
+                "by_criterion": {name: metrics(entry) for name, entry in by_criterion.items()},
+                "samples": rows,
+            },
             ensure_ascii=False, indent=2,
         )
         report_path.write_text(text + "\n", encoding="utf-8")

@@ -140,6 +140,24 @@ class Alignment:
     false_fail: int
     kappa: float  # Cohen's kappa: agreement beyond chance; 0 for a constant judge
 
+    @property
+    def pass_recall(self) -> float | None:
+        """TPR: share of the human PASS labels the judge passed; None without any."""
+        positives = self.true_pass + self.false_fail
+        return self.true_pass / positives if positives else None
+
+    @property
+    def fail_recall(self) -> float | None:
+        """TNR: share of the human FAIL labels the judge failed; None without any."""
+        negatives = self.true_fail + self.false_pass
+        return self.true_fail / negatives if negatives else None
+
+    @property
+    def balanced_accuracy(self) -> float:
+        """Mean of the defined recalls: a constant judge scores 0.5, whatever the balance."""
+        recalls = [r for r in (self.pass_recall, self.fail_recall) if r is not None]
+        return sum(recalls) / len(recalls)
+
 
 def alignment(pairs: Sequence[tuple[Verdict, Verdict]]) -> Alignment:
     """Compare ``(human, judge)`` verdict pairs; raises ``ValueError`` without pairs."""
@@ -156,6 +174,16 @@ def alignment(pairs: Sequence[tuple[Verdict, Verdict]]) -> Alignment:
     chance = human_pass * judge_pass + (1 - human_pass) * (1 - judge_pass)
     kappa = 1.0 if chance >= 1 else (observed - chance) / (1 - chance)
     return Alignment(n, observed, true_pass, true_fail, false_pass, false_fail, kappa)
+
+
+def alignment_by_criterion(
+    rows: Sequence[tuple[Criterion, Verdict, Verdict]],
+) -> dict[Criterion, Alignment]:
+    """``alignment`` per criterion over ``(criterion, human, judge)`` rows, in first-seen order."""
+    grouped: dict[Criterion, list[tuple[Verdict, Verdict]]] = {}
+    for criterion, human, judge in rows:
+        grouped.setdefault(criterion, []).append((human, judge))
+    return {criterion: alignment(pairs) for criterion, pairs in grouped.items()}
 
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]

@@ -111,6 +111,11 @@ def prompt_fingerprints(tools: Sequence[ToolSpec]) -> dict[str, str]:
     }
 
 
+def case_fingerprint(case: GoldenCase) -> str:
+    """What a recorded case depends on: its input (the model's) and its rubric (the judge's)."""
+    return fingerprint(case.target, case.input.model_dump(mode="json"), case.expected.rubric)
+
+
 class _CountingExecutor:
     """Passes calls through and counts the ones outside the trusted read-only policy."""
 

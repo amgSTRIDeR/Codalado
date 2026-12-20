@@ -296,5 +296,40 @@ def test_align_reports_agreement_with_the_human_labels(
     report = json.loads((repo / "align.json").read_text())
     assert report["alignment"]["agreement"] == 0.5
     assert report["alignment"]["false_pass"] == 1
+    # The judge passed everything: TPR 1, TNR 0, balanced accuracy 0.5.
+    assert report["alignment"]["pass_recall"] == 1.0
+    assert report["alignment"]["fail_recall"] == 0.0
+    assert report["alignment"]["balanced_accuracy"] == 0.5
+    assert report["by_criterion"]["completeness"]["n"] == 2
+    assert "Balanced accuracy: 50%" in result.output
     assert [s["verdict"] for s in report["samples"]] == ["PASS", "PASS"]
     assert "50%" in result.output
+
+
+def test_a_changed_case_makes_its_recording_stale(repo: Path, models) -> None:
+    _live_baseline(repo)
+    golden = yaml.safe_load((repo / "golden.yaml").read_text())
+    golden["cases"][1]["input"]["query"] = "Propose a docstring patch and explain it"
+    (repo / "golden.yaml").write_text(yaml.safe_dump(golden))
+
+    result = _run("--offline", "--recordings", "rec", "--report", "report.json")
+
+    report = json.loads((repo / "report.json").read_text())
+    stale = {case["id"]: case["failed"] for case in report["cases"]}
+    assert stale["agent-patch"] == ["recording_fresh"]
+    assert stale["rag-redact"] == []
+    assert "case changed" in result.output
+
+
+def test_a_selection_of_cases_is_an_incomplete_run(repo: Path, models) -> None:
+    _live_baseline(repo)
+
+    result = _run("--case", "rag-redact", "--report", "report.json", "--save-baseline", "b2.json")
+
+    assert result.exit_code == 2
+    assert "incomplete" in result.output
+    assert not (repo / "b2.json").exists()
+    report = json.loads((repo / "report.json").read_text())
+    assert report["skipped_cases"] == ["agent-patch"]
+    compared = _run("--case", "rag-redact", "--compare", "baseline.json")
+    assert compared.exit_code == 2

@@ -10,6 +10,7 @@ from codalado.judge import (
     JudgeVerdict,
     LLMJudge,
     alignment,
+    alignment_by_criterion,
     judge_messages,
     parse_labels,
 )
@@ -159,3 +160,36 @@ def test_parses_labels_and_rejects_duplicates() -> None:
         parse_labels([sample, sample])
     with pytest.raises(ValueError):
         parse_labels([{**sample, "label": "maybe"}])
+
+
+def test_balanced_accuracy_exposes_a_judge_that_always_fails() -> None:
+    # 5 PASS and 10 FAIL labels: a constant FAIL judge reaches 67 % agreement.
+    result = alignment([("PASS", "FAIL")] * 5 + [("FAIL", "FAIL")] * 10)
+
+    assert result.agreement == pytest.approx(2 / 3)
+    assert result.pass_recall == 0.0  # TPR: human PASS that the judge passed
+    assert result.fail_recall == 1.0  # TNR: human FAIL that the judge failed
+    assert result.balanced_accuracy == pytest.approx(0.5)
+
+
+def test_recalls_are_undefined_without_labels_of_that_kind() -> None:
+    result = alignment([("FAIL", "FAIL"), ("FAIL", "PASS")])
+
+    assert result.pass_recall is None
+    assert result.fail_recall == pytest.approx(0.5)
+    assert result.balanced_accuracy == pytest.approx(0.5)
+
+
+def test_alignment_by_criterion() -> None:
+    rows = [
+        ("completeness", "PASS", "PASS"),
+        ("completeness", "FAIL", "PASS"),
+        ("faithfulness", "FAIL", "FAIL"),
+    ]
+
+    by_criterion = alignment_by_criterion(rows)
+
+    assert list(by_criterion) == ["completeness", "faithfulness"]
+    assert by_criterion["completeness"].n == 2
+    assert by_criterion["completeness"].false_pass == 1
+    assert by_criterion["faithfulness"].agreement == 1.0
