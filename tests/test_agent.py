@@ -397,3 +397,14 @@ def test_each_tool_call_is_reported_as_it_happens() -> None:
     runner.resume(runner.run("goal"), approved=False)
 
     assert seen == [(1, "search_code", True, 15), (2, "save_patch_proposal", False, 30)]
+
+
+def test_a_final_answer_over_the_budget_is_kept() -> None:
+    # The tokens are spent either way: only another step is refused.
+    llm = FakeLLM([[_call("search_code", query="q")], "the answer"], usage=Usage(40, 20, None))
+
+    result = AgentRunner(llm, SpyExecutor(), max_total_tokens=100).run("goal")
+
+    assert result.stop_reason is StopReason.COMPLETED
+    assert result.answer == "the answer"
+    assert result.state.total_tokens == 120

@@ -5,7 +5,8 @@ The runner, not the model, decides what runs:
 
 * ``max_steps`` model requests at most → ``max_steps_reached``;
 * ``max_total_tokens`` over all requests (input + output; estimated as chars / 4
-  when the provider reports no usage) → ``budget_exceeded``. The history is resent
+  when the provider reports no usage) → ``budget_exceeded`` instead of running the
+  calls of a step that went over it; a final answer is kept. The history is resent
   on every step, so the cost grows roughly quadratically; the check runs after a
   step, so the last step may overshoot the budget;
 * the same call (name and arguments, key order ignored) right after itself is not
@@ -147,11 +148,12 @@ class AgentRunner:
                 state.total_tokens += reply.usage.input_tokens + reply.usage.output_tokens
             else:
                 state.total_tokens += _estimate_tokens(state.messages, reply)
-            if state.total_tokens > self._max_total_tokens:
-                return AgentResult(StopReason.BUDGET_EXCEEDED, None, state)
             if not reply.tool_calls:
+                # Kept even over the budget: its tokens are spent, only another step is refused.
                 state.messages.append({"role": "assistant", "content": reply.content})
                 return AgentResult(StopReason.COMPLETED, reply.content, state)
+            if state.total_tokens > self._max_total_tokens:
+                return AgentResult(StopReason.BUDGET_EXCEEDED, None, state)
 
             state.messages.append(
                 {

@@ -54,8 +54,8 @@ Each step sends the whole conversation and the executor's tools to the model:
 | Check | When | Result |
 |---|---|---|
 | `step_count >= max_steps` | before a request | `max_steps_reached` (a result, not an exception) |
-| `total_tokens > max_total_tokens` | after a request | `budget_exceeded` |
-| no tool calls | after a request | `completed`, `answer` = reply text |
+| no tool calls | after a request | `completed`, `answer` = reply text (kept even over the budget: its tokens are spent) |
+| `total_tokens > max_total_tokens` | after a request with tool calls | `budget_exceeded`, the calls are not run |
 | unknown tool, missing or unknown argument | per call | tool message `unknown_tool` / `invalid_arguments`, the loop goes on |
 | same call as the previous one | per call | first repeat: not run, tool message `repeated_call`; next repeat: `loop_detected` |
 | tool not read-only | per call | `awaiting_approval`, `pending_call` = the call, **not run** |
