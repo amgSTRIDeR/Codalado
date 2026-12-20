@@ -84,7 +84,9 @@ External models never get direct shell or filesystem access.
   `--top-k 1` fails it with exit code 1 (retrieval_hit 0.67 → 0.44, recall@k 0.67 → 0.44). Judge alignment
   (20.12.2026, 15 samples labeled manually by the owner): agreement 80 %, balanced accuracy 80 %, kappa 0.57;
   faithfulness 4 of 4, completeness 8 of 11 (the judge misses absent identifiers and asks for more than the
-  rubric). Not done yet: the offline gate in `make check` and the CI workflows. The owner allows an external model (e.g. `claude-haiku-5-5`) for the evals where needed (20.12.2026);
+  rubric). CI: `make check` runs the offline gate (`make eval-offline`, about 2.5 s); the live gate is the
+  `evals-live.yml` workflow (manual or the `run-evals` label on a same-repository pull request; CPU runner with a
+  pinned Ollama release; not run on GitHub yet). The owner allows an external model (e.g. `claude-haiku-5-5`) for the evals where needed (20.12.2026);
   it must still go through the External Gateway (hard rule 1).
 - Retrieval evaluation (17.12.2026): `codalado bench search bench/search-cases.yaml` on this repository
   (1401 chunks, 30 cases), recall@5 / MRR@5: lexical 0.47 / 0.27; `nomic-embed-text` dense 0.53 / 0.39,
@@ -296,6 +298,7 @@ make check                # lint + arch + test: the single check before finishin
 make lint                 # Ruff: style, imports and security rules (S = flake8-bandit SAST)
 make arch                 # import-linter: architecture boundaries (ADR 0001)
 make test                 # pytest only (offline)
+make eval-offline         # replay the eval recordings against evals/baseline.json (needs the full git history)
 ```
 
 Outside `make check` (need a network or a binary; run before a release or after dependency changes):

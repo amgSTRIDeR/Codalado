@@ -164,6 +164,28 @@ baseline and cannot be compared.
 Noise: with 20 cases one case moves the overall rate by 0.05 and a category of 3 by 0.33;
 offline runs are deterministic, live runs are not (use `--overall-only` live).
 
+## CI
+
+Two loops:
+
+- **Offline gate, every push and pull request.** `make check` ends with `make eval-offline`:
+  `eval run --offline --compare evals/baseline.json` replays the recordings in about 2.5 s,
+  without a model, network or key. `ci.yml` checks out the full history (`fetch-depth: 0`):
+  the workspace is the dataset's snapshot commit, and without it the run stops with exit 2
+  (`cannot read snapshot`). The snapshot commit must stay reachable from `main`: merge the
+  branch that carries it (a squash or rebase merge drops it) or tag it.
+- **Live gate, `.github/workflows/evals-live.yml`.** Manual (`workflow_dispatch`) or when
+  the `run-evals` label is added to a pull request from this repository (never for forks;
+  a new push needs the label again). On `ubuntu-latest` it installs a pinned Ollama
+  release (sha256 verified), pulls `qwen3:8b` and `bge-m3`, writes a config with CPU
+  timeouts (no keys, no external models) and runs the whole dataset with
+  `--compare evals/baseline.json --overall-only`. Limits: job timeout 90 min,
+  `--max-cost-usd` (input, default 0.50; the local models cost $0) and an optional
+  `--max-cases` (a partial run is reported, not compared). The report, the eval log and
+  the Ollama log are uploaded as an artifact for 14 days, also when the gate fails.
+  Model tags are not pinned: `ollama list` in the log records the digests that ran. CPU
+  inference is slow: the run time on a hosted runner is not measured yet.
+
 ## CLI
 
 ```bash

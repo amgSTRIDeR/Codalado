@@ -309,7 +309,7 @@ Future scope: persistent history, RAG over documentation, IDE integration, local
 make check
 ```
 
-`make check` runs Ruff (including its `S` security rules), import-linter architecture contracts (see `docs/adr/`) and pytest; `make lint`, `make arch` and `make test` run them separately. CI will use mock LLM clients so tests do not require a GPU or paid API credentials. Real-model checks will be separate. Evaluation will use a reproducible task set to measure routing accuracy, successful local task resolution, external API costs, token usage, latency, and patch/test success. No benchmark results are claimed before measurements are collected.
+`make check` runs Ruff (including its `S` security rules), import-linter architecture contracts (see `docs/adr/`), pytest and the offline eval gate; `make lint`, `make arch`, `make test` and `make eval-offline` run them separately. CI will use mock LLM clients so tests do not require a GPU or paid API credentials. Real-model checks will be separate. Evaluation will use a reproducible task set to measure routing accuracy, successful local task resolution, external API costs, token usage, latency, and patch/test success. No benchmark results are claimed before measurements are collected.
 
 `codalado eval run` runs the golden dataset (`evals/datasets/golden.yaml`: RAG answers and agent runs, including
 abstention and adversarial cases) on a fixed commit of this repository in a temporary directory and checks it on
@@ -318,7 +318,8 @@ bounds, no tool that changes something runs without approval), domain metrics (r
 selection, approval pauses) and a binary LLM judge. Live runs (`--record`) store the model replies;
 `--offline` replays them without a model or network, and `--compare evals/baseline.json` fails with exit code 1
 when an invariant breaks or a metric drops more than the tolerance. The offline path is covered by tests; the first live
-runs on `qwen3:8b` and their limits are described in the spec. Details: [`docs/specs/08-evals.md`](docs/specs/08-evals.md).
+runs on `qwen3:8b` and their limits are described in the spec. The live gate runs in CI on demand
+(`.github/workflows/evals-live.yml`: manual or the `run-evals` label). Details: [`docs/specs/08-evals.md`](docs/specs/08-evals.md).
 
 ## Project plans
 
