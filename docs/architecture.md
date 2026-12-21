@@ -1,0 +1,166 @@
+# Architecture overview
+
+A living map of what Codalado is made of: which command uses which modules, how the
+agent talks to the MCP server, and the layers import-linter enforces. Keep it true to the
+code: **update it in the same change** that adds or removes a command, a module, a
+process or an outside service (rule in `PROJECT.md` §4). Details live in the specs
+(`docs/specs/`) and decisions in the ADRs (`docs/adr/`); this page only links them up.
+
+The diagrams are Mermaid: GitHub renders them, and they diff as plain text. Check an edit
+in GitHub's preview or at <https://mermaid.live> before committing.
+
+## Commands and modules
+
+Who calls what, from the command line to outside processes. Dashed boxes are processes or
+services outside Codalado's Python code.
+
+```mermaid
+flowchart LR
+    user([User in a terminal])
+
+    subgraph cli["cli (composition root)"]
+        direction TB
+        doctor["doctor"]
+        ask["ask"]
+        chat["chat"]
+        explainCmd["explain FILE"]
+        indexCmd["index build / status"]
+        searchCmd["search"]
+        answerCmd["answer"]
+        bench["bench search"]
+        agentCmd["agent GOAL"]
+        serve["mcp serve"]
+    end
+
+    subgraph domain["domain"]
+        direction TB
+        session["session · router · gateway<br/>prompt_processor · usage"]
+        toolLoop["tool_loop · code_skills"]
+        explain["explain · structured"]
+        indexer["index · chunking"]
+        hybrid["hybrid (RRF)"]
+        grounded["grounded"]
+        evalMod["search_eval"]
+        agent["agent (AgentRunner)"]
+        devTools["dev_tools"]
+        security["security · workspace"]
+    end
+
+    subgraph adapters["adapters"]
+        direction TB
+        ollamaA["ollama"]
+        llmA["llm (LiteLLM)"]
+        sqliteA["sqlite_index"]
+        gitA["git → runner"]
+        mcpClient["mcp_client"]
+        mcpServer["mcp_server"]
+    end
+
+    ollama[("Ollama: chat + embeddings")]
+    external[("External LLM via LiteLLM")]
+    db[(".codalado/index/index.db")]
+    proposals[(".codalado/proposals/*.diff")]
+    gitBin[("git")]
+    child[["child process: codalado mcp serve"]]
+    inspector([MCP Inspector / Claude Code])
+
+    user --> cli
+    doctor --> ollamaA
+    ask --> ollamaA
+    chat --> session --> toolLoop
+    session --> llmA
+    explainCmd --> explain --> toolLoop
+    toolLoop --> hybrid
+    indexCmd --> indexer --> sqliteA
+    indexCmd --> gitA
+    searchCmd --> hybrid
+    answerCmd --> grounded --> hybrid
+    bench --> evalMod --> hybrid
+    hybrid --> sqliteA
+    hybrid --> ollamaA
+    agentCmd --> agent
+    agent -- "LLMPort: stream + tools" --> ollamaA
+    agent -- "ToolExecutorPort" --> mcpClient
+    mcpClient -- "stdio JSON-RPC" --> child
+    child -.-> serve
+    inspector -- "stdio JSON-RPC" --> serve
+    serve --> mcpServer --> devTools
+    devTools --> hybrid
+    devTools --> security
+    devTools -- "save_patch_proposal" --> proposals
+    ollamaA --> ollama
+    llmA --> external
+    sqliteA --> db
+    gitA --> gitBin
+```
+
+External requests leave only through `gateway` → `llm` after a secret scan, a payload
+preview and the user's approval (spec 02). The agent and the MCP server never reach an
+external model.
+
+## Agent run over MCP
+
+One `codalado agent` run with a read-only call and a call that needs approval
+(spec 07). The runner, not the model, decides what runs.
+
+```mermaid
+sequenceDiagram
+    actor U as User
+    participant C as cli agent
+    participant R as AgentRunner
+    participant M as Ollama (qwen3:8b)
+    participant X as McpToolExecutor
+    participant S as codalado mcp serve
+    participant T as DevTools
+
+    U->>C: codalado agent "GOAL"
+    C->>X: start child process (no shell, no keys)
+    X->>S: initialize, tools/list
+    S-->>X: tools + annotations
+    C->>R: run(goal)
+    loop each step: max_steps, token budget, repeat check
+        R->>M: messages + tools
+        M-->>R: tool call search_code
+        R->>X: execute (read-only: runs at once)
+        X->>S: tools/call
+        S->>T: strict arguments
+        T-->>S: redacted, cut to 8000 chars
+        S-->>X: result
+        X-->>R: ToolCallResult
+    end
+    M-->>R: tool call save_patch_proposal
+    R-->>C: awaiting_approval (call not run)
+    C->>U: full call, Run it? [y/N]
+    U-->>C: y
+    C->>R: resume(approved=True)
+    R->>X: execute exactly the stored call
+    X->>S: tools/call
+    S->>T: validate diff, write .codalado/proposals/
+    R->>M: one reply to the decision
+    M-->>R: final answer
+    R-->>C: completed
+    C-->>U: answer, steps, tokens
+```
+
+Stops: `completed`, `max_steps_reached`, `budget_exceeded`, `loop_detected`,
+`awaiting_approval`. A tool runs without approval only if the server marks it read-only
+**and** the user allowed it (`search_code`, `read_symbol_context`).
+
+## Layers
+
+Higher layers may import lower ones, never the reverse; `|` marks siblings that must not
+import each other. Source of truth: `[tool.importlinter]` in `pyproject.toml`
+([ADR 0001](adr/0001-architecture-and-ai-boundary.md)); the domain never imports LLM SDKs,
+`mcp`, `sqlite3`, Typer, Rich or YAML.
+
+```mermaid
+flowchart TB
+    root["composition root: __main__ → cli → config"]
+    adapters["adapters: git → ollama | llm | runner | sqlite_index | mcp_server | mcp_client"]
+    domain["domain: explain | dev_tools → tool_loop | code_skills → gateway | index | grounded | agent<br/>→ router | session | usage | prompt_processor | skills | chunking | bm25 | structured | hybrid | search_eval<br/>→ workspace | languages → security | events"]
+    ports["ports: agent_base → llm_base | retrieval_base"]
+    root --> adapters --> domain --> ports
+```
+
+Only `runner` starts processes; the one exception is the MCP SDK starting
+`codalado mcp serve` for `mcp_client`.

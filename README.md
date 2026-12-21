@@ -28,6 +28,7 @@ Cloud LLMs are useful for difficult software engineering problems, but many ever
 - [ ] Patch preview, validation in a temporary copy, and approved application of code changes.
 - [ ] Local codebase index (syntax-tree chunking via language packs, Ollama embeddings, hybrid BM25 + vector search) and a code search tool.
 - [ ] MCP server tools (stdio) in the tool registry, with an allowlist, argument validation, and approvals.
+- [x] A multi-step agent (`codalado agent`) with a step limit, a token budget, loop detection, and approval of every tool that changes something, over Codalado's own MCP server (`codalado mcp serve`: code search, symbol reading, patch proposals saved for review and never applied). Tested offline and in two live runs; reliability with a local 8B model is not measured, and its patch diffs are often malformed (the server refuses them).
 
 No API charges are incurred by purely local operations. Local inference still requires computing resources.
 
@@ -51,6 +52,8 @@ flowchart TD
 ```
 
 The local model can propose structured tool calls. The Python orchestrator validates their arguments, enforces permissions, and executes only registered operations. External models do not receive direct shell or filesystem access.
+
+The current map of commands, modules and processes, including the agent and the MCP server, is in [docs/architecture.md](docs/architecture.md).
 
 ## Tech stack
 
@@ -232,6 +235,8 @@ Secret and config files, symlinks and paths outside the repository are refused b
 | `codalado comments remove src/service.py` | Remove only Codalado educational comments |
 | `codalado generate-tests src/service.py` | Generate and review unit tests |
 | `codalado mcp list` | List configured MCP servers and allowed tools |
+| `codalado mcp serve` | Serve code search, symbol reading and patch proposals over MCP (stdio) |
+| `codalado agent "find where the discount is computed and propose a patch"` | Work toward a goal in steps; saving a patch proposal asks for approval |
 
 Inside the chat, `/usage` displays session statistics and `/exit` ends the session. Code modification requests use a review-and-approval workflow.
 
@@ -281,6 +286,7 @@ The MVP is designed around the following controls:
 - Generated code and tests run only after approval of the exact command, in a temporary copy of the project, with a timeout and without secrets in the environment; network access is not isolated, and generated code never runs automatically.
 - Protection of existing uncommitted changes.
 - MCP servers only from configuration, allowlisted tools, approval of calls, and no secrets in the server environment.
+- The agent runs a tool without approval only if Codalado treats it as read-only: an MCP server's own annotations can only make the policy stricter.
 
 Secret detection is not a guarantee against disclosure. Review outgoing data before approval. The MVP is not intended to be a hardened production security boundary or a fully autonomous coding agent.
 
@@ -293,7 +299,7 @@ Secret detection is not a guarantee against disclosure. Review outgoing data bef
 | 3 | Tool registry, codebase indexing and search, Git, linting, tests, explanations and educational comments |
 | 4 | MCP client, safe patches, unit test generation, evaluation, documentation and v0.1.0 release |
 
-Future scope: persistent history, RAG over documentation, IDE integration, local API, Codalado as an MCP server, remote MCP servers, virtual learning annotations, and more programming languages.
+Future scope: persistent history, RAG over documentation, IDE integration, local API, remote MCP servers, virtual learning annotations, and more programming languages.
 
 ## Testing and evaluation
 
