@@ -1,0 +1,133 @@
+{
+ "version": 1,
+ "case_id": "rag-ru-redact",
+ "fingerprints": {
+  "answer": "02a69df7b396d3b7",
+  "judge": "803ea9b03efe3c04",
+  "case": "4ef25534f7f0f93e"
+ },
+ "model": "qwen3:8b",
+ "replies": [
+  {
+   "content": "{\n  \"answer\": \"Маскировка секретов происходит в модуле `src/codalado/security.py` через функцию `redact`.\",\n  \"insufficient_evidence\": false,\n  \"citations\": [\n    {\n      \"chunk_id\": \"fb2ab30172510ca9\",\n      \"quote\": \"where are secrets redacted before an external request, path: src/codalado/security.py, symbol: redact, path_prefix: src\"\n    },\n    {\n      \"chunk_id\": \"a467c009b09ff28d\",\n      \"quote\": \"where are secrets redacted before an external request, path: src/codalado/security.py, symbol: redact, path_prefix: src\"\n    }\n  ]\n}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 2343,
+    "output_tokens": 171,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  }
+ ],
+ "judge_model": "qwen3:8b",
+ "judge_replies": [
+  {
+   "content": "{\n  \"reasoning\": \"Ответ утверждает, что маскировка секретов происходит в модуле `src/codalado/security.py` через функцию `redact`. Это подтверждается контекстом, где в нескольких местах указывается, что функция `redact` находится в файле `src/codalado/security.py` и связана с маскировкой секретов перед внешним запросом. Таким образом, утверждение ответа полностью поддерживается контекстом.\",\n  \"verdict\": \"PASS\"\n}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 2208,
+    "output_tokens": 120,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  },
+  {
+   "content": "{\n  \"reasoning\": \"The answer correctly identifies that secret masking occurs in the `redact` function of the `src/codalado/security.py` module. This matches the reference facts, which also mention the same location and function. The answer is complete and accurate based on the provided context.\",\n  \"verdict\": \"PASS\"\n}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 2179,
+    "output_tokens": 71,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  }
+ ],
+ "chunks": [
+  {
+   "chunk_id": "fb2ab30172510ca9",
+   "doc_id": "bench/search-cases.yaml",
+   "content": "- {query: limit the number of tool call rounds, path: src/codalado/tool_loop.py, symbol: run_tool_loop}\n- {query: load and validate config.yaml, path: src/codalado/config.py, symbol: load_config}\n- {query: where are secrets redacted before an external request, path: src/codalado/security.py, symbol: redact, path_prefix: src}\n\n# Russian descriptions\n- {query: где маскируются секреты, path: src/codalado/security.py, symbol: redact}\n- {query: запуск команды без shell с таймаутом, path: src/codalado/runner.py, symbol: run_command}\n- {query: проверка цитат в ответе модели, path: src/codalado/grounded.py, symbol: citation_problems}\n- {query: объединение результатов двух поисков, path: src/codalado/hybrid.py, symbol: reciprocal_rank_fusion}\n- {query: подтверждение внешнего запроса пользователем, path: src/codalado/gateway.py, symbol: Gateway.send}\n- {query: перевод ответа на русский язык, path: src/codalado/prompt_processor.py, symbol: make_translator}",
+   "score": 0.02938045560996381,
+   "metadata": {
+    "path": "bench/search-cases.yaml",
+    "start_line": 31,
+    "end_line": 41,
+    "kind": "window",
+    "symbol": null,
+    "language": null,
+    "source": "code",
+    "header": "[File: bench/search-cases.yaml]"
+   }
+  },
+  {
+   "chunk_id": "a467c009b09ff28d",
+   "doc_id": "bench/search-cases.yaml",
+   "content": "# Retrieval evaluation cases for this repository: `codalado bench search bench/search-cases.yaml`.\n# Each case: a query and where its answer lives (file, and optionally a symbol; `Cls` also\n# matches `Cls.method`). `path_prefix` is passed to the search as a pre-filter.\n# Groups: exact identifiers, English descriptions, Russian descriptions (code is in English).\n# tests/test_search_cases.py checks that every path and symbol exists.\n\n# Exact identifiers\n- {query: reciprocal_rank_fusion, path: src/codalado/hybrid.py, symbol: reciprocal_rank_fusion}\n- {query: is_forbidden_path, path: src/codalado/security.py, symbol: is_forbidden_path}\n- {query: resolve_in_workspace, path: src/codalado/workspace.py, symbol: resolve_in_workspace}\n- {query: citation_problems, path: src/codalado/grounded.py, symbol: citation_problems}\n- {query: OllamaEmbedder, path: src/codalado/ollama.py, symbol: OllamaEmbedder}\n- {query: dense_search, path: src/codalado/sqlite_index.py, symbol: SqliteIndex.dense_search}\n\n# English descriptions\n- {query: replace secret values with REDACTED, path: src/codalado/security.py, symbol: redact}\n- {query: find well-known API key formats in text, path: src/codalado/security.py, symbol: scan}\n- {query: remove API keys from the environment of a child process, path: src/codalado/security.py, symbol: without_secret_env}\n- {query: reject paths that escape the project through symlinks, path: src/codalado/workspace.py, symbol: resolve_in_workspace}\n- {query: run a command without a shell and with a timeout, path: src/codalado/runner.py, symbol: run_command}\n- {query: list tracked and untracked files of the git repository, path: src/codalado/git.py, symbol: list_files}\n- {query: split camelCase identifiers into words, path: src/codalado/bm25.py, symbol: tokenize}\n- {query: split markdown into sections by headings, path: src/codalado/chunking.py, symbol: _sections}\n- {query: escape the user query for full-text search, path: src/codalado/sqlite_index.py, symbol: _fts_query}\n- {query: re-chunk only files whose hash changed, path: src/codalado/index.py, symbol: build_index}\n- {query: fall back to keyword search when the embedding model is unavailable, path: src/codalado/hybrid.py, symbol: HybridRetriever}\n- {query: check the request cost against the session budget, path: src/codalado/usage.py, symbol: SessionUsage.check}\n- {query: ask the user to approve an external request, path: src/codalado/gateway.py, symbol: Gateway.send}\n- {query: decide whether a task goes to a skill or to the local or external model, path: src/codalado/router.py, symbol: route}\n- {query: send an invalid JSON answer back to the model for correction, path: src/codalado/structured.py, symbol: stream_structured}\n- {query: limit the number of tool call rounds, path: src/codalado/tool_loop.py, symbol: run_tool_loop}\n- {query: load and validate config.yaml, path: src/codalado/config.py, symbol: load_config}\n- {query: where are secrets redacted before an external request, path: src/codalado/security.py, symbol: redact, path_prefix: src}\n\n# Russian descriptions\n- {query: где маскируются секреты, path: src/codalado/security.py, symbol: redact}\n- {query: запуск команды без shell с таймаутом, path: src/codalado/runner.py, symbol: run_command}\n- {query: проверка цитат в ответе модели, path: src/codalado/grounded.py, symbol: citation_problems}\n- {query: объединение результатов двух поисков, path: src/codalado/hybrid.py, symbol: reciprocal_rank_fusion}\n- {query: подтверждение внешнего запроса пользователем, path: src/codalado/gateway.py, symbol: Gateway.send}",
+   "score": 0.027252906976744186,
+   "metadata": {
+    "path": "bench/search-cases.yaml",
+    "start_line": 1,
+    "end_line": 40,
+    "kind": "window",
+    "symbol": null,
+    "language": null,
+    "source": "code",
+    "header": "[File: bench/search-cases.yaml]"
+   }
+  },
+  {
+   "chunk_id": "03bb0ec69331fb26",
+   "doc_id": "tests/test_gateway_properties.py",
+   "content": "@given(\n    secret=_marked_secrets,\n    prompt_parts=st.tuples(_unmarked_text, _unmarked_text),\n    file_parts=st.tuples(_unmarked_text, _unmarked_text),\n)\ndef test_embedded_secrets_are_redacted_and_the_request_still_goes_out(\n    secret, prompt_parts, file_parts\n) -> None:\n    world = _World([Choice.SEND], known_secrets=(secret,))\n    prompt = prompt_parts[0] + secret + prompt_parts[1]\n    attachment = Attachment(\"src/module.py\", file_parts[0] + secret + file_parts[1])\n\n    result = world.gateway.send(ExternalRequest(prompt, ExternalTier.STANDARD, (attachment,)))\n\n    assert result.sent is True\n    (_, messages) = world.calls[0]\n    assert all(secret not in message[\"content\"] for message in messages)\n    assert {(finding.source, finding.kind) for finding in world.previews[0].findings} >= {\n        (\"prompt\", \"env_value\"),\n        (\"src/module.py\", \"env_value\"),\n    }",
+   "score": 0.01639344262295082,
+   "metadata": {
+    "path": "tests/test_gateway_properties.py",
+    "start_line": 126,
+    "end_line": 146,
+    "kind": "function",
+    "symbol": "test_embedded_secrets_are_redacted_and_the_request_still_goes_out",
+    "language": "python",
+    "source": "code",
+    "header": "[File: tests/test_gateway_properties.py | Symbol: test_embedded_secrets_are_redacted_and_the_request_still_goes_out | Language: python]"
+   }
+  },
+  {
+   "chunk_id": "d88b062e07a1ca35",
+   "doc_id": "tests/test_bm25.py",
+   "content": "@pytest.mark.parametrize(\n    (\"text\", \"expected\"),\n    [\n        (\"calculate_discount\", [\"calculate_discount\", \"calculate\", \"discount\"]),\n        (\"parseHTTPResponse\", [\"parsehttpresponse\", \"parse\", \"http\", \"response\"]),\n        (\"OrderService\", [\"orderservice\", \"order\", \"service\"]),\n        (\"get_v2_items\", [\"get_v2_items\", \"get\", \"v2\", \"items\"]),\n        (\"__init__\", [\"__init__\", \"init\"]),\n        (\"Где считается скидка?\", [\"где\", \"считается\", \"скидка\"]),\n        (\"a = b + 1\", []),\n        (\"x2 ok\", [\"x2\", \"ok\"]),\n    ],\n)\ndef test_tokenize_splits_identifiers_and_keeps_words(text: str, expected: list[str]) -> None:\n    assert tokenize(text) == expected",
+   "score": 0.016129032258064516,
+   "metadata": {
+    "path": "tests/test_bm25.py",
+    "start_line": 8,
+    "end_line": 22,
+    "kind": "function",
+    "symbol": "test_tokenize_splits_identifiers_and_keeps_words",
+    "language": "python",
+    "source": "code",
+    "header": "[File: tests/test_bm25.py | Symbol: test_tokenize_splits_identifiers_and_keeps_words | Language: python]"
+   }
+  },
+  {
+   "chunk_id": "f14ecd684d8ca009",
+   "doc_id": "tests/test_gateway_properties.py",
+   "content": "@given(\n    secret=_secrets,\n    prompt_parts=st.tuples(_text, _text),\n    file_parts=st.tuples(_text, _text),\n    in_prompt=st.booleans(),\n)\ndef test_no_previewed_or_sent_message_contains_a_known_secret(\n    secret, prompt_parts, file_parts, in_prompt\n) -> None:\n    world = _World([Choice.SEND], known_secrets=(secret,))\n    prompt = prompt_parts[0] + (secret if in_prompt else \"\") + prompt_parts[1] + \"?\"\n    attachment = Attachment(\"src/module.py\", file_parts[0] + secret + file_parts[1])\n\n    result = world.gateway.send(ExternalRequest(prompt, ExternalTier.STANDARD, (attachment,)))\n\n    for preview in world.previews:\n        for message in preview.messages:\n            assert secret not in message[\"content\"]\n        assert secret not in preview.original_prompt\n    for _, messages in world.calls:\n        for message in messages:\n            assert secret not in message[\"content\"]\n    if not result.sent:\n        assert world.calls == []",
+   "score": 0.016129032258064516,
+   "metadata": {
+    "path": "tests/test_gateway_properties.py",
+    "start_line": 91,
+    "end_line": 114,
+    "kind": "function",
+    "symbol": "test_no_previewed_or_sent_message_contains_a_known_secret",
+    "language": "python",
+    "source": "code",
+    "header": "[File: tests/test_gateway_properties.py | Symbol: test_no_previewed_or_sent_message_contains_a_known_secret | Language: python]"
+   }
+  }
+ ]
+}

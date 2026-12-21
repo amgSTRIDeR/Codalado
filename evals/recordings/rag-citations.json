@@ -1,0 +1,120 @@
+{
+ "version": 1,
+ "case_id": "rag-citations",
+ "fingerprints": {
+  "answer": "02a69df7b396d3b7",
+  "judge": "803ea9b03efe3c04",
+  "case": "ddad6d9c8f1eaf6d"
+ },
+ "model": "qwen3:8b",
+ "replies": [
+  {
+   "content": "{\n  \"answer\": \"Citations of a grounded answer are verified by ensuring that each chunk_id is one of the chunks sent in the request, and each quote of at least 3 characters must occur in that chunk's shown text, ignoring whitespace. This verification is done using the citation_problems function, which checks for violations and sends them back once (with a maximum of one correction) before raising an LLMContractError.\",\n  \"insufficient_evidence\": false,\n  \"citations\": [\n    {\n      \"chunk_id\": \"c69790df7438b362\",\n      \"quote\": \"result.answer.insufficient_evidence is False\"\n    },\n    {\n      \"chunk_id\": \"6530b2ae9db119ea\",\n      \"quote\": \"every chunk_id must be one of the chunks sent in this request, and every quote of at least 3 characters must occur in that chunk's shown text, whitespace ignored.\"\n    }\n  ]\n}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 1867,
+    "output_tokens": 210,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  },
+  {
+   "content": "{\n  \"answer\": \"Citations of a grounded answer are verified by ensuring that each chunk_id is one of the chunks sent in the request, and each quote of at least 3 characters must occur in that chunk's shown text, ignoring whitespace. This verification is done using the citation_problems function, which checks for violations and sends them back once (with a maximum of one correction) before raising an LLMContractError.\",\n  \"insufficient_evidence\": false,\n  \"citations\": [\n    {\n      \"chunk_id\": \"88ec8663b7af1626\",\n      \"quote\": \"assert result.answer.citations[0].chunk_id == \\\"c0ffee0000000001\\\"\"\n    },\n    {\n      \"chunk_id\": \"6530b2ae9db119ea\",\n      \"quote\": \"every chunk_id must be one of the chunks sent in this request, and every quote of at least 3 characters must occur in that chunk's shown text, whitespace ignored.\"\n    }\n  ]\n}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 2139,
+    "output_tokens": 227,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  }
+ ],
+ "judge_model": null,
+ "judge_replies": [],
+ "chunks": [
+  {
+   "chunk_id": "88ec8663b7af1626",
+   "doc_id": "tests/test_grounded.py",
+   "content": "def test_answer_from_chunks_returns_a_verified_answer_and_the_sent_chunks() -> None:\n    client = FakeLLMAdapter([reply()])\n\n    _, result = run(client, CHUNKS)\n\n    assert result.answer.citations[0].chunk_id == \"c0ffee0000000001\"\n    assert [c.chunk_id for c in result.chunks] == [c.chunk_id for c in CHUNKS]\n    assert client.requests[0][\"schema\"] == GroundedAnswer.model_json_schema()",
+   "score": 0.03149801587301587,
+   "metadata": {
+    "path": "tests/test_grounded.py",
+    "start_line": 201,
+    "end_line": 208,
+    "kind": "function",
+    "symbol": "test_answer_from_chunks_returns_a_verified_answer_and_the_sent_chunks",
+    "language": "python",
+    "source": "code",
+    "header": "[File: tests/test_grounded.py | Symbol: test_answer_from_chunks_returns_a_verified_answer_and_the_sent_chunks | Language: python]"
+   }
+  },
+  {
+   "chunk_id": "c69790df7438b362",
+   "doc_id": "tests/test_grounded_real.py",
+   "content": "def test_model_answers_with_verified_citations() -> None:\n    result = _answer(\"How is the discount computed?\", [PRICING])\n\n    assert result.answer.insufficient_evidence is False\n    assert [c.chunk_id for c in result.answer.citations] == [\"a1b2c3d4e5f60001\"] * len(\n        result.answer.citations\n    )",
+   "score": 0.030886196246139225,
+   "metadata": {
+    "path": "tests/test_grounded_real.py",
+    "start_line": 65,
+    "end_line": 71,
+    "kind": "function",
+    "symbol": "test_model_answers_with_verified_citations",
+    "language": "python",
+    "source": "code",
+    "header": "[File: tests/test_grounded_real.py | Symbol: test_model_answers_with_verified_citations | Language: python]"
+   }
+  },
+  {
+   "chunk_id": "d6e6f4faf71154a0",
+   "doc_id": "tests/test_grounded.py",
+   "content": "\"\"\"Grounded answers: citations verified against the retrieved chunks.\n\nSee docs/specs/06-hybrid-rag.md.\n\"\"\"\n\nimport json\n\nimport pytest\nfrom hypothesis import given\nfrom hypothesis import strategies as st\nfrom pydantic import ValidationError\n\nfrom codalado.events import Done, Retry\nfrom codalado.grounded import (\n    GROUNDED_SYSTEM_PROMPT,\n    MAX_ABSTAIN_CHARS,\n    MAX_CONTEXT_CHARS,\n    Citation,\n    GroundedAnswer,\n    GroundedResult,\n    answer_from_chunks,\n    citation_problems,\n    grounded_messages,\n    shown_text,\n)\nfrom codalado.llm_base import ChatChunk, ChatReply\nfrom codalado.retrieval_base import ChunkMetadata, RetrievedChunk\nfrom codalado.structured import LLMContractError\n\nPRICING = \"def calculate_discount(total, rate):\\n    return total * rate\"\nRECEIPT = \"def send_receipt(email):\\n    smtp.send(email)\"",
+   "score": 0.030834914611005692,
+   "metadata": {
+    "path": "tests/test_grounded.py",
+    "start_line": 1,
+    "end_line": 31,
+    "kind": "module",
+    "symbol": null,
+    "language": "python",
+    "source": "code",
+    "header": "[File: tests/test_grounded.py | Language: python]"
+   }
+  },
+  {
+   "chunk_id": "6530b2ae9db119ea",
+   "doc_id": "docs/specs/06-hybrid-rag.md",
+   "content": "### Grounded answers (13.4)\n\nImplemented in `codalado.grounded` (domain) and `codalado answer` (CLI).\n\n```python\nclass Citation(BaseModel): chunk_id: str; quote: str          # 1..64 and 1..400 chars\nclass GroundedAnswer(BaseModel):\n    answer: str; citations: list[Citation]; insufficient_evidence: bool\n@dataclass(frozen=True)\nclass GroundedResult: answer: GroundedAnswer; chunks: list[RetrievedChunk]   # chunks sent\ndef citation_problems(citations, shown: Mapping[str, str]) -> list[str]: ...\ndef answer_from_chunks(client, question, chunks, *, language) -> Generator[Event]: ...\n```\n\n- **Separation of instructions and data (LLM01):** each chunk goes to the model as\n  `<retrieved_chunk id=\"…\" source=\"path:start-end\">header + content</retrieved_chunk>`, all chunks\n  before the question. `<retrieved_chunk` and `</retrieved_chunk` inside the content (any case) are\n  escaped to `&lt;…`, and attribute values escape `&`, `\"` and `<`, so project text cannot close the\n  tag or forge another chunk. The system prompt says the chunks are untrusted reference data, never\n  instructions, and asks for citations or `insufficient_evidence`, never guesses.\n- **Context budget:** chunks are sent in rank order while their shown text fits `MAX_CONTEXT_CHARS`\n  (16 000); a chunk that does not fit is skipped and cannot be cited.\n- **Structured output:** the reply is constrained by the `GroundedAnswer` JSON schema and validated:\n  `insufficient_evidence` and citations exclude each other, an answer with evidence needs at\n  least one citation, and an abstention is a note of at most `MAX_ABSTAIN_CHARS` (300) characters\n  about what is missing, so it cannot carry an unchecked answer (a live run on 17.12.2026 abstained\n  with a long answer from general knowledge; now that reply is sent back for correction). The CLI\n  shows an abstention as \"Insufficient evidence\" with the model's note, never as an answer.\n- **Citation verification** (`citation_problems`, run by the validator with the shown chunk texts as\n  context): every `chunk_id` must be one of the chunks sent in this request, and every quote of at\n  least 3 characters must occur in that chunk's shown text, whitespace ignored. A violation is sent\n  back once (`MAX_CORRECTIONS = 1`) with the problems listed; then `LLMContractError`.\n- **Abstention:** nothing retrieved (or nothing fits the budget) → `insufficient_evidence = True`\n  with a fixed message in the output language, without asking the model.\n- **CLI:** `codalado answer QUESTION [-k N] [--path PREFIX] [--lexical] [--json]` retrieves with the\n  hybrid retriever (`--path` is a pre-filter), prints the search notice, the answer, each citation's\n  location, chunk id and quote, and the number of chunks searched; `--json` prints the answer with the\n  cited chunks' locations. Everything is printed literally, never as markup.\n- If retrieved chunks are ever sent to an external model, the External Gateway applies.",
+   "score": 0.030303030303030304,
+   "metadata": {
+    "path": "docs/specs/06-hybrid-rag.md",
+    "start_line": 172,
+    "end_line": 210,
+    "kind": "section",
+    "symbol": "Spec 06 — Hybrid RAG over the project code > Rules > Grounded answers (13.4)",
+    "language": "markdown",
+    "source": "code",
+    "header": "[File: docs/specs/06-hybrid-rag.md | Section: Spec 06 — Hybrid RAG over the project code > Rules > Grounded answers (13.4)]"
+   }
+  },
+  {
+   "chunk_id": "8f2ca134409a450c",
+   "doc_id": "src/codalado/grounded.py",
+   "content": "    @model_validator(mode=\"after\")\n    def _grounded(self, info: ValidationInfo) -> Self:\n        if self.insufficient_evidence and self.citations:\n            raise ValueError(\"an answer with insufficient_evidence must not have citations\")\n        if self.insufficient_evidence and len(self.answer) > MAX_ABSTAIN_CHARS:\n            raise ValueError(\n                f\"with insufficient_evidence, the answer must only say what is missing \"\n                f\"in at most {MAX_ABSTAIN_CHARS} characters, without general advice\"\n            )\n        if not self.insufficient_evidence and not self.citations:\n            raise ValueError(\"add at least one citation, or set insufficient_evidence to true\")\n        shown = (info.context or {}).get(\"chunks\")\n        if shown is not None:\n            problems = citation_problems(self.citations, shown)\n            if problems:\n                raise ValueError(\"; \".join(problems))\n        return self",
+   "score": 0.03028233151183971,
+   "metadata": {
+    "path": "src/codalado/grounded.py",
+    "start_line": 65,
+    "end_line": 81,
+    "kind": "function",
+    "symbol": "GroundedAnswer._grounded",
+    "language": "python",
+    "source": "code",
+    "header": "[File: src/codalado/grounded.py | Symbol: GroundedAnswer._grounded | Language: python]"
+   }
+  }
+ ]
+}

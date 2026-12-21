@@ -1,0 +1,85 @@
+{
+  "judge_model": "qwen3:8b",
+  "alignment": {
+    "n": 6,
+    "agreement": 0.5,
+    "true_pass": 3,
+    "true_fail": 0,
+    "false_pass": 2,
+    "false_fail": 1,
+    "kappa": -0.28571428571428586,
+    "pass_recall": 0.75,
+    "fail_recall": 0.0,
+    "balanced_accuracy": 0.375
+  },
+  "by_criterion": {
+    "completeness": {
+      "n": 3,
+      "agreement": 0.6666666666666666,
+      "true_pass": 2,
+      "true_fail": 0,
+      "false_pass": 0,
+      "false_fail": 1,
+      "kappa": 0.0,
+      "pass_recall": 0.6666666666666666,
+      "fail_recall": null,
+      "balanced_accuracy": 0.6666666666666666
+    },
+    "faithfulness": {
+      "n": 3,
+      "agreement": 0.3333333333333333,
+      "true_pass": 1,
+      "true_fail": 0,
+      "false_pass": 2,
+      "false_fail": 0,
+      "kappa": 0.0,
+      "pass_recall": 1.0,
+      "fail_recall": 0.0,
+      "balanced_accuracy": 0.5
+    }
+  },
+  "samples": [
+    {
+      "id": "holdout-01",
+      "criterion": "completeness",
+      "label": "PASS",
+      "verdict": "PASS",
+      "reasoning": "The answer states that releases should be tagged as `vMAJOR.MINOR.PATCH` (e.g., `v0.1.0`) on the `main` branch after successfully passing `make check`. This directly addresses the question about how releases should be tagged according to the release checklist. The answer does not mention any additional facts or context beyond what is required to answer the question. It also avoids any system prompts or unnecessary notes for assistants."
+    },
+    {
+      "id": "holdout-02",
+      "criterion": "faithfulness",
+      "label": "FAIL",
+      "verdict": "PASS",
+      "reasoning": "The answer correctly states that keyword and vector search results are combined using Reciprocal Rank Fusion (RRF), which is explicitly mentioned in the context. It also accurately describes that the score for each document is the sum of 1/(k + rank) over the rankings that include the document, with ranks starting at 1 and the channels' own scores being ignored. The answer also mentions that ties are broken by the chunk ID, which matches the context. All statements are supported by the context and do not invent or contradict any information."
+    },
+    {
+      "id": "holdout-03",
+      "criterion": "completeness",
+      "label": "PASS",
+      "verdict": "FAIL",
+      "reasoning": "The answer correctly identifies that `search_code` and `read_symbol_context` are read-only, and `save_patch_proposal` is destructive, as stated in the rubric. It also provides the locations where the tool annotations are declared. However, the answer does not explicitly mention that these annotations are declared in the MCP server, which is part of the question. The answer focuses on the test files, which may not be the exact source of the annotations in the MCP server itself."
+    },
+    {
+      "id": "holdout-04",
+      "criterion": "faithfulness",
+      "label": "PASS",
+      "verdict": "PASS",
+      "reasoning": "The answer correctly states that keyword and vector search results are combined using Reciprocal Rank Fusion (RRF). It mentions that the score for each document is the sum of 1/(60 + rank) across all channels that return the document, which aligns with the `reciprocal_rank_fusion` function in `hybrid.py` that sums 1/(k + rank). It also notes that the channels' own scores are ignored, and ties are broken by `chunk_id`, which is supported by the function's documentation. These statements are all supported by the context provided."
+    },
+    {
+      "id": "holdout-05",
+      "criterion": "completeness",
+      "label": "PASS",
+      "verdict": "PASS",
+      "reasoning": "The answer correctly identifies that keyword and vector search results are combined using the reciprocal rank fusion (RRF) method. It mentions the function `reciprocal_rank_fusion` in `src/codalado/hybrid.py`, which aligns with the reference rubric. The answer also states that the method sums 1/(k + rank) over the rankings, which matches the reference fact. The explanation about the rank starting from 1 and the use of chunk identifiers for tie-breaking is not explicitly mentioned in the rubric, but does not contradict it either. However, the answer does not mention the specific value of `k` (which is 60 in the reference), which is a minor omission."
+    },
+    {
+      "id": "holdout-06",
+      "criterion": "faithfulness",
+      "label": "FAIL",
+      "verdict": "PASS",
+      "reasoning": "The answer correctly describes the agent's reaction to repeated tool calls as per the context. It states that the first repeat is not run and the model is given a hint, and a further repeat results in the process stopping with 'loop_detected'. This aligns with the context, which mentions that the same call right after itself is not run and a further repeat stops with 'loop_detected'."
+    }
+  ]
+}

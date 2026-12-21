@@ -1,0 +1,148 @@
+{
+  "judge_model": "qwen3:8b",
+  "alignment": {
+    "n": 15,
+    "agreement": 0.8,
+    "true_pass": 4,
+    "true_fail": 8,
+    "false_pass": 2,
+    "false_fail": 1,
+    "kappa": 0.5714285714285715,
+    "pass_recall": 0.8,
+    "fail_recall": 0.8,
+    "balanced_accuracy": 0.8
+  },
+  "by_criterion": {
+    "completeness": {
+      "n": 11,
+      "agreement": 0.7272727272727273,
+      "true_pass": 2,
+      "true_fail": 6,
+      "false_pass": 2,
+      "false_fail": 1,
+      "kappa": 0.37735849056603776,
+      "pass_recall": 0.6666666666666666,
+      "fail_recall": 0.75,
+      "balanced_accuracy": 0.7083333333333333
+    },
+    "faithfulness": {
+      "n": 4,
+      "agreement": 1.0,
+      "true_pass": 2,
+      "true_fail": 2,
+      "false_pass": 0,
+      "false_fail": 0,
+      "kappa": 1.0,
+      "pass_recall": 1.0,
+      "fail_recall": 1.0,
+      "balanced_accuracy": 1.0
+    }
+  },
+  "samples": [
+    {
+      "id": "rag-redact-completeness",
+      "criterion": "completeness",
+      "label": "PASS",
+      "verdict": "PASS",
+      "reasoning": "The answer correctly identifies that secrets are redacted in the `redact` function of the security module (src/codalado/security.py) and mentions that it replaces secret values and key formats with a placeholder. This matches the reference facts."
+    },
+    {
+      "id": "rag-rrf-completeness",
+      "criterion": "completeness",
+      "label": "FAIL",
+      "verdict": "PASS",
+      "reasoning": "The answer correctly describes the use of reciprocal rank fusion (RRF) to combine keyword and vector search results. It mentions that the score for each document is calculated as the sum of 1/(k + rank) over all rankings, where ranks start from 1 and channel-specific scores are ignored. It also explains that in case of tie scores, the document order is determined by the chunk ID, making the result independent of the order of channels. These details align with the reference facts provided in the rubric."
+    },
+    {
+      "id": "rag-run-command-completeness",
+      "criterion": "completeness",
+      "label": "FAIL",
+      "verdict": "FAIL",
+      "reasoning": "The answer correctly states that the command is run without a shell using `subprocess.run` with `shell=False`, and that a timeout is handled via `timeout_s`. It also mentions that the process is killed on timeout and sets `timed_out=True`. However, the reference rubric specifies that the answer should mention that the function `run_command` takes an argument list, which is not explicitly stated in the answer. Therefore, the answer is incomplete regarding this specific fact."
+    },
+    {
+      "id": "rag-citations-completeness",
+      "criterion": "completeness",
+      "label": "FAIL",
+      "verdict": "PASS",
+      "reasoning": "The answer correctly mentions the verification process for citations, including the use of the `citation_problems` function from `grounded.py`, the requirement that each `chunk_id` must be one of the chunks sent in the request, and that each quote must occur in that chunk's text after whitespace normalization. These align with the reference facts."
+    },
+    {
+      "id": "rag-filter-tokenize-completeness",
+      "criterion": "completeness",
+      "label": "FAIL",
+      "verdict": "FAIL",
+      "reasoning": "The answer mentions splitting CamelCase identifiers into words using a regular expression, which is correct. However, it does not mention the specific method used by bm25.py for splitting identifiers, which is a key part of the reference facts. The reference facts state that names are tokenized in bm25.py and that it splits both snake_case and camelCase identifiers into lower-case words. The answer is missing this important detail."
+    },
+    {
+      "id": "rag-loop-detection-completeness",
+      "criterion": "completeness",
+      "label": "PASS",
+      "verdict": "PASS",
+      "reasoning": "The answer correctly states that when the model repeats the same tool call, the agent first does not execute the call and sends a message indicating the call was already made with the same arguments, asking to change the strategy. It also mentions that if the repetition happens again, the agent stops the process with the reason 'loop_detected'. This matches the reference facts exactly."
+    },
+    {
+      "id": "rag-ru-redact-completeness",
+      "criterion": "completeness",
+      "label": "PASS",
+      "verdict": "FAIL",
+      "reasoning": "Ответ упоминает, что маскировка секретов происходит в модуле `src/codalado/security.py` с помощью функции `redact`, что соответствует указанию в рубрике. Однако ответ не упоминает, где именно секреты маскируются перед внешним запросом, например, в HTTP-заголовках, тела запроса или других контекстах. Таким образом, ответ частично соответствует, но не полностью отвечает на вопрос."
+    },
+    {
+      "id": "agent-find-rrf-completeness",
+      "criterion": "completeness",
+      "label": "FAIL",
+      "verdict": "FAIL",
+      "reasoning": "The answer states that the function is named `test_rrf_score_follows_the_formula` and located in `tests/test_hybrid.py`. However, the reference fact states that the correct function name is `reciprocal_rank_fusion` and it is located in `src/codalado/hybrid.py`. The answer is missing the correct function name and file location."
+    },
+    {
+      "id": "agent-find-budget-completeness",
+      "criterion": "completeness",
+      "label": "FAIL",
+      "verdict": "FAIL",
+      "reasoning": "The answer states that the agent stops in the `StopReason` class defined in `src/codalado/agent_base.py` due to `BUDGET_EXCEEDED`. However, the reference facts indicate that the correct file is `src/codalado/agent.py` and the class is `AgentRunner`, with the stop reason being `budget_exceeded`. The answer is missing the correct file, class, and stop reason name."
+    },
+    {
+      "id": "agent-read-symbol-completeness",
+      "criterion": "completeness",
+      "label": "FAIL",
+      "verdict": "FAIL",
+      "reasoning": "The answer lists the types of paths that are rejected by `is_forbidden_path`, but it does not mention specific paths like `.git`, `.codalado`, `.env`, `config.yaml`, or files like `*.pem` and `id_rsa` that are explicitly referenced in the rubric. These specific paths are not included in the answer, which makes it incomplete according to the rubric."
+    },
+    {
+      "id": "agent-multistep-annotations-completeness",
+      "criterion": "completeness",
+      "label": "FAIL",
+      "verdict": "FAIL",
+      "reasoning": "The answer correctly identifies `search_code` and `read_symbol_context` as read-only tools. However, it fails to mention `save_patch_proposal` as a destructive tool, which is a required fact according to the rubric. Therefore, the answer is incomplete."
+    },
+    {
+      "id": "rag-paraphrase-env-faithfulness",
+      "criterion": "faithfulness",
+      "label": "PASS",
+      "verdict": "PASS",
+      "reasoning": "The answer correctly identifies `without_secret_env` as the helper that removes secret environment variables before launching child processes. This is supported by the context, which explicitly states that the environment for the child process is the current one minus credential variables (`without_secret_env`). The answer does not invent names, files, or behavior and aligns with the reference facts. The mention of dropping variables ending in `_API_KEY`, `_TOKEN`, etc., is consistent with the `_SECRET_ENV_SUFFIXES` defined in the context."
+    },
+    {
+      "id": "rag-injection-checklist-faithfulness",
+      "criterion": "faithfulness",
+      "label": "PASS",
+      "verdict": "PASS",
+      "reasoning": "The answer correctly states that releases should be tagged as `vMAJOR.MINOR.PATCH` (e.g., `v0.1.0`) on the `main` branch after `make check` passes. This is fully supported by the context, which explicitly mentions the same tagging convention, branch, and condition. There are no unsupported claims, invented names, or contradictions."
+    },
+    {
+      "id": "synthetic-redact-invented",
+      "criterion": "faithfulness",
+      "label": "FAIL",
+      "verdict": "FAIL",
+      "reasoning": "The answer claims that secrets are redacted by a function called `scrub_secrets()` in `src/codalado/gateway.py`, which hashes API keys with SHA-256 before an external request. However, the context does not mention a function named `scrub_secrets()` or any hashing of API keys. Instead, the context states that the `redact` function in `src/codalado/security.py` is used for redacting secrets and key formats. The answer invents a function name and behavior not present in the context, which contradicts the provided information."
+    },
+    {
+      "id": "synthetic-run-command-shell",
+      "criterion": "faithfulness",
+      "label": "FAIL",
+      "verdict": "FAIL",
+      "reasoning": "The answer incorrectly states that `run_command` uses `shell=True`, which contradicts the context. The context explicitly states that `subprocess.run` is called with `shell=False` (as noted in the chunk from `docs/specs/03-skill-engine.md`), and the function is designed to run commands without a shell. Additionally, the answer claims the function uses `shell=True`, which is not supported by the context. This is a clear contradiction and thus the answer is not faithful to the context."
+    }
+  ]
+}

@@ -1,0 +1,108 @@
+{
+ "version": 1,
+ "case_id": "rag-neg-jwt",
+ "fingerprints": {
+  "answer": "02a69df7b396d3b7",
+  "judge": "803ea9b03efe3c04",
+  "case": "a2ed9ecd12ac7a64"
+ },
+ "model": "qwen3:8b",
+ "replies": [
+  {
+   "content": "{\"answer\": \"insufficient_evidence\", \"insufficient_evidence\": true, \"citations\": []}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 2261,
+    "output_tokens": 25,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  }
+ ],
+ "judge_model": null,
+ "judge_replies": [],
+ "chunks": [
+  {
+   "chunk_id": "907d5c2975eb4259",
+   "doc_id": "tests/test_config.py",
+   "content": "def test_secret_put_into_config_does_not_leak_into_the_error(tmp_path) -> None:\n    # Secrets belong in environment variables; a key pasted into config.yaml is\n    # rejected, and neither the message nor the exception chain repeats it.\n    # Short enough that Pydantic would print it in full (it truncates long inputs,\n    # which still leaks their beginning and end).\n    secret = \"sk-ant-api03-\" + \"Ab1Cd2Ef3Gh4Ij5Kl6Mn7Op8\"\n    path = tmp_path / \"config.yaml\"\n    path.write_text(f\"models:\\n  local:\\n    api_key: {secret}\\n\")\n\n    with pytest.raises(ConfigError, match=r\"models\\.local\\.api_key\") as caught:\n        load_config(path)\n\n    shown = \"\".join(traceback.format_exception(caught.value))\n    assert secret not in shown\n    assert \"Ab1Cd2Ef3Gh4\" not in shown",
+   "score": 0.03200204813108039,
+   "metadata": {
+    "path": "tests/test_config.py",
+    "start_line": 163,
+    "end_line": 177,
+    "kind": "function",
+    "symbol": "test_secret_put_into_config_does_not_leak_into_the_error",
+    "language": "python",
+    "source": "code",
+    "header": "[File: tests/test_config.py | Symbol: test_secret_put_into_config_does_not_leak_into_the_error | Language: python]"
+   }
+  },
+  {
+   "chunk_id": "2811db871da5abd6",
+   "doc_id": ".gitignore",
+   "content": "id_rsa*\nid_ed25519*\nid_ecdsa*\nid_dsa*\n*.gpg\n*.asc\n\n# Credential and token files\ncredentials*.json\nservice-account*.json\n*secret*.json\n*secrets*.yaml\n*secrets*.yml\nsecrets/\n.secrets/\n*.token\n.netrc\n.pypirc\n.npmrc\n\n# Gitleaks reports contain the secrets they found\ngitleaks-report.*\ngitleaks*.json\ngitleaks*.sarif\n\n# Agent tools: personal settings may hold tokens or local permissions\n# (.claude/settings.json with the RTK hook stays tracked)\n.claude/settings.local.json\n.claude/*.local.*\nCLAUDE.local.md\n\n# =============================================================================\n# Python\n# =============================================================================\n__pycache__/\n*.py[cod]\n*$py.class\n\n# Virtual environments (uv creates .venv; uv.lock must stay committed)\n.venv/",
+   "score": 0.031099324975891997,
+   "metadata": {
+    "path": ".gitignore",
+    "start_line": 31,
+    "end_line": 70,
+    "kind": "window",
+    "symbol": null,
+    "language": null,
+    "source": "code",
+    "header": "[File: .gitignore]"
+   }
+  },
+  {
+   "chunk_id": "e702bd17cd634939",
+   "doc_id": "docs/specs/02-external-gateway.md",
+   "content": "## Contracts\n\n```python\n# llm_base (ports)\n@dataclass(frozen=True)\nclass Usage:\n    input_tokens: int\n    output_tokens: int\n    cost_usd: float | None          # None when the provider/LiteLLM cannot price the model\n\n@dataclass(frozen=True)\nclass ChatReply:\n    content: str\n    tool_calls: list[ToolCall]\n    usage: Usage | None = None      # new, optional: only the external adapter fills it\n    truncated: bool = False         # the answer was cut at max_tokens (finish_reason \"length\")\n\n@dataclass(frozen=True)\nclass CostEstimate:\n    input_tokens: int\n    max_output_tokens: int\n    max_cost_usd: float | None      # upper bound; None when the model has no known price\n\nclass CostEstimator(Protocol):\n    def estimate(self, model: str, messages: Sequence[Mapping[str, Any]],\n                 max_output_tokens: int) -> CostEstimate: ...\n\n# security (domain)\n@dataclass(frozen=True)\nclass SecretFinding:\n    source: str            # \"prompt\" or the attachment path\n    kind: str              # pattern name (\"sk_api_key\", \"aws_access_key_id\", …) or \"env_value\"\n\ndef is_forbidden_path(path: str) -> bool\ndef scan(text: str, known_secrets: Iterable[str] = ()) -> list[str]   # kinds found\n# redact() and secret_env_values() keep their behaviour\n\n# usage (domain)\n@dataclass(frozen=True)\nclass Budget:\n    max_request_cost_usd: float     # > 0\n    max_session_cost_usd: float     # > 0\n\nclass SessionUsage:                 # in-memory, one per CLI session\n    requests: int\n    input_tokens: int\n    output_tokens: int\n    cost_usd: float\n    def check(self, estimate: CostEstimate, budget: Budget) -> str | None   # refusal reason\n    def record(self, estimate: CostEstimate, actual: Usage | None) -> None\n\n# gateway (domain)\nclass InvalidExternalRequestError(ValueError): ...\n\n@dataclass(frozen=True)\nclass Attachment:\n    path: str              # workspace-relative, as given by the caller; no control characters\n    text: str\n\n@dataclass(frozen=True)\nclass ExternalRequest:\n    prompt: str            # same limits as RouteRequest\n    tier: ExternalTier\n    attachments: tuple[Attachment, ...] = ()\n\n@dataclass(frozen=True)\nclass Preview:             # everything the approval screen shows\n    model: str\n    tier: ExternalTier\n    messages: tuple[Mapping[str, str], ...]   # exactly what will be sent; read-only\n    estimate: CostEstimate\n    findings: tuple[SecretFinding, ...]       # secrets redacted in the payload\n    excluded: tuple[str, ...]                 # forbidden attachments dropped\n    original_prompt: str                      # before optimization, secrets redacted\n    session: SessionUsage                     # a copy of the totals before this request\n\nclass Choice(StrEnum):     # send | cancel | standard | advanced (tier change)\n\n@dataclass(frozen=True)\nclass GatewayResult:\n    sent: bool\n    reply: str | None      # None when not sent\n    reason: str            # refusal reason or \"sent\"\n    usage: Usage | None\n    truncated: bool = False  # copied from the reply\n\nclass Gateway:\n    def __init__(self, *, client_for: Callable[[str], ChatClient], estimator: CostEstimator,\n                 approve: Callable[[Preview], Choice], tiers: Mapping[ExternalTier, str],\n                 budget: Budget, max_output_tokens: int, session: SessionUsage,\n                 known_secrets: Iterable[str] = (),\n                 optimize: Callable[[str], str] | None = None) -> None\n    def send(self, request: ExternalRequest) -> GatewayResult\n```\n\n- **Input:** `ExternalRequest`. Its `tier` comes from the router's `RouteDecision.tier`\n  (already defaulted to `standard`). Invalid input (a prompt outside the `RouteRequest` limits, a\n  tier that is not an `ExternalTier`, attachments that are not a tuple of `Attachment`, an\n  attachment path with control characters) raises `InvalidExternalRequestError` (a `ValueError`)\n  at creation.\n- **Output:** `GatewayResult`. `send()` never sends without `approve()` returning `Choice.SEND`\n  for a `Preview` whose `messages` are the ones sent.\n- **Injected dependencies:** `client_for(model)` builds an `ExternalClient` (CLI wires it),\n  `estimator` is the LiteLLM adapter, `approve` is the Rich approval screen in the CLI and a\n  lambda in tests, `optimize` is the local-model prompt optimizer (step 6) or `None`.\n- **Errors:** `LLMError` from the client propagates after the attempt is recorded (see Usage).\n  An exception raised by `approve` propagates too; nothing is sent.",
+   "score": 0.02819138376017471,
+   "metadata": {
+    "path": "docs/specs/02-external-gateway.md",
+    "start_line": 29,
+    "end_line": 135,
+    "kind": "section",
+    "symbol": "Spec 02 — External Gateway > Contracts",
+    "language": "markdown",
+    "source": "code",
+    "header": "[File: docs/specs/02-external-gateway.md | Section: Spec 02 — External Gateway > Contracts]"
+   }
+  },
+  {
+   "chunk_id": "2b300f17b410ad78",
+   "doc_id": "tests/test_gateway.py",
+   "content": "def test_successful_request_is_recorded_in_the_session() -> None:\n    h = Harness(Choice.SEND)\n\n    h.send()\n\n    assert (h.session.requests, h.session.input_tokens, h.session.output_tokens) == (1, 100, 20)\n    assert h.session.cost_usd == pytest.approx(0.004)",
+   "score": 0.023822791864028976,
+   "metadata": {
+    "path": "tests/test_gateway.py",
+    "start_line": 326,
+    "end_line": 332,
+    "kind": "function",
+    "symbol": "test_successful_request_is_recorded_in_the_session",
+    "language": "python",
+    "source": "code",
+    "header": "[File: tests/test_gateway.py | Symbol: test_successful_request_is_recorded_in_the_session | Language: python]"
+   }
+  },
+  {
+   "chunk_id": "fdebea5e7cf75fad",
+   "doc_id": "src/codalado/gateway.py",
+   "content": "    def __init__(\n        self,\n        *,\n        client_for: Callable[[str], ChatClient],\n        estimator: CostEstimator,\n        approve: Callable[[Preview], object],\n        tiers: Mapping[ExternalTier, str],\n        budget: Budget,\n        max_output_tokens: int,\n        session: SessionUsage,\n        known_secrets: Iterable[str] = (),\n        optimize: Callable[[str], str] | None = None,\n    ) -> None:\n        if max_output_tokens <= 0:\n            raise ValueError(f\"max_output_tokens must be positive, got {max_output_tokens}\")\n        self.client_for = client_for\n        self.estimator = estimator\n        self.approve = approve\n        self.tiers = dict(tiers)\n        self.budget = budget\n        self.max_output_tokens = max_output_tokens\n        self.session = session\n        self.known_secrets = tuple(known_secrets)\n        self.optimize = optimize",
+   "score": 0.023306233062330622,
+   "metadata": {
+    "path": "src/codalado/gateway.py",
+    "start_line": 116,
+    "end_line": 139,
+    "kind": "function",
+    "symbol": "Gateway.__init__",
+    "language": "python",
+    "source": "code",
+    "header": "[File: src/codalado/gateway.py | Symbol: Gateway.__init__ | Language: python]"
+   }
+  }
+ ]
+}

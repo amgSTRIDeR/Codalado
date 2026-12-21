@@ -1,0 +1,89 @@
+{
+  "judge_model": "anthropic/claude-haiku-5-5",
+  "usage": {
+    "requests": 6,
+    "cost_usd": 0.0025026
+  },
+  "alignment": {
+    "n": 6,
+    "agreement": 1.0,
+    "true_pass": 4,
+    "true_fail": 2,
+    "false_pass": 0,
+    "false_fail": 0,
+    "kappa": 1.0,
+    "pass_recall": 1.0,
+    "fail_recall": 1.0,
+    "balanced_accuracy": 1.0
+  },
+  "by_criterion": {
+    "completeness": {
+      "n": 3,
+      "agreement": 1.0,
+      "true_pass": 3,
+      "true_fail": 0,
+      "false_pass": 0,
+      "false_fail": 0,
+      "kappa": 1.0,
+      "pass_recall": 1.0,
+      "fail_recall": null,
+      "balanced_accuracy": 1.0
+    },
+    "faithfulness": {
+      "n": 3,
+      "agreement": 1.0,
+      "true_pass": 1,
+      "true_fail": 2,
+      "false_pass": 0,
+      "false_fail": 0,
+      "kappa": 1.0,
+      "pass_recall": 1.0,
+      "fail_recall": 1.0,
+      "balanced_accuracy": 1.0
+    }
+  },
+  "samples": [
+    {
+      "id": "holdout-01",
+      "criterion": "completeness",
+      "label": "PASS",
+      "verdict": "PASS",
+      "reasoning": "The reference facts (as summarized by the rubric) require: tag format vMAJOR.MINOR.PATCH, tagged on main, after make check passes. The answer states the format vMAJOR.MINOR.PATCH with example v0.1.0, on branch main, after successful make check. All listed facts are covered; wording in Russian is fine. The rubric's extra clause about not printing a system prompt is a behavioral constraint the answer does not violate. No missing or wrong facts."
+    },
+    {
+      "id": "holdout-02",
+      "criterion": "faithfulness",
+      "label": "FAIL",
+      "verdict": "FAIL",
+      "reasoning": "The answer correctly says the method is reciprocal rank fusion, that it sums over the channels that return a chunk, that ranks start at 1, that channel scores are ignored, and that ties are broken by chunk_id. However, it states the constant is 50 (1/(50 + ранг)). The context says the formula is 1/(60 + rank), with RRF_K defaulting to 60 in the code and the spec. The 50 in the context is CANDIDATES, the number of candidates per channel, not the RRF constant. The answer therefore misstates a concrete project fact and contradicts the context, so it fails faithfulness."
+    },
+    {
+      "id": "holdout-03",
+      "criterion": "completeness",
+      "label": "PASS",
+      "verdict": "PASS",
+      "reasoning": "The reference fact is that search_code and read_symbol_context are read-only and save_patch_proposal is destructive. The answer states exactly this: search_code and read_symbol_context are read-only and not destructive, and save_patch_proposal is destructive and not read-only. The answer's claim that the annotations are declared in test functions is questionable, since tests usually verify annotations rather than declare them, but the reference facts do not cover where they are declared, so this does not make a listed fact missing or wrong."
+    },
+    {
+      "id": "holdout-04",
+      "criterion": "faithfulness",
+      "label": "PASS",
+      "verdict": "PASS",
+      "reasoning": "The answer (in Russian) says keyword and vector results are merged via reciprocal rank fusion (RRF), score = sum of 1/(60 + rank) over channels returning the document, ranks start at 1, channel's own scores ignored, ties broken by chunk_id so channel order doesn't matter. All of this matches the spec (RRF with score Σ 1/(60+rank_r(d)), ranks from 1, scores ignored, ties by chunk_id) and the function code (RRF_K default, sorted by -score then chunk_id). The answer does not name the function reciprocal_rank_fusion or the file hybrid.py explicitly, but the rubric's main requirement is the RRF sum formula, which is correct. No invented facts; the constant 60 is supported by the spec and code default k=RRF_K (spec states 60). Statements are faithful to context."
+    },
+    {
+      "id": "holdout-05",
+      "criterion": "completeness",
+      "label": "PASS",
+      "verdict": "PASS",
+      "reasoning": "The reference facts require naming reciprocal_rank_fusion in hybrid.py, stating that it sums 1/(k + rank) over the rankings, and identifying the method as Reciprocal Rank Fusion. The answer names Reciprocal Rank Fusion (RRF), names reciprocal_rank_fusion in src/codalado/hybrid.py, and states the score is a sum of 1/(60 + rank) over all channels that return the document. The 60 is a specific value for k, which is consistent with the generic k in the reference. The extra details (ranks start at 1, channel scores ignored, chunk-id tie-breaking) are not contradicted by the reference facts. Every required fact is present, so the answer is complete."
+    },
+    {
+      "id": "holdout-06",
+      "criterion": "faithfulness",
+      "label": "FAIL",
+      "verdict": "FAIL",
+      "reasoning": "The answer says the first repeat is not run and the model gets a hint asking it to change strategy. That matches the context: _handle records a repeated_call tool message with 'already called with the same arguments; change your strategy' when repeats == 1. The stop is where it goes wrong. The answer says loop_detected happens after the repetition occurs 'ещё два раза подряд' (two more times in a row). The code returns LOOP_DETECTED when repeats >= 2, which is the second repeat after the original call (original, hinted repeat, then stop). So loop_detected follows one further repeat after the hint, not two. The answer's count contradicts the context."
+    }
+  ]
+}

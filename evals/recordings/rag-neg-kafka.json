@@ -1,0 +1,120 @@
+{
+ "version": 1,
+ "case_id": "rag-neg-kafka",
+ "fingerprints": {
+  "answer": "02a69df7b396d3b7",
+  "judge": "803ea9b03efe3c04",
+  "case": "e369f791afff0d9a"
+ },
+ "model": "qwen3:8b",
+ "replies": [
+  {
+   "content": "{\"answer\": \"insufficient_evidence\", \"insufficient_evidence\": false, \"citations\": []}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 3821,
+    "output_tokens": 25,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  },
+  {
+   "content": "{\"answer\": \"insufficient_evidence\", \"insufficient_evidence\": true, \"citations\": []}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 3897,
+    "output_tokens": 24,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  }
+ ],
+ "judge_model": null,
+ "judge_replies": [],
+ "chunks": [
+  {
+   "chunk_id": "5119031cfc2df09b",
+   "doc_id": "PROJECT.md",
+   "content": "## 10. Dev environment\n\n- `docker-compose.dev.yml` starts the `app-dev` service (image `python:3.15-slim-bookworm` with Git, GNU Make,\n  OpenSSH, curl, RTK and uv); the project is mounted at `/app`, the venv lives in `/opt/venv`. The container runs\n  `sleep infinity`; work is done through the devcontainer (VS Code / PyCharm).\n- The only project environment is `/opt/venv` (`UV_PROJECT_ENVIRONMENT` in `Dockerfile.dev`, first on `PATH`).\n  Do not create or activate `/app/.venv`: it lives on the mounted project, survives rebuilds and shadows\n  `/opt/venv` with stale packages. `devcontainer.json` pins VS Code to `/opt/venv/bin/python`; in PyCharm set the\n  interpreter to `/opt/venv/bin/python` manually (`.idea/` is not committed).\n- Claude Code CLI is installed in the image (`claude`). Its config/login is stored in `CLAUDE_CONFIG_DIR=/root/.claude`\n  on the `claude_config` named volume, so it survives rebuilds. First run: `claude` and log in via the printed URL.\n- `postCreateCommand` installs project and development dependencies with `uv sync --group dev` and, if a `skills/`\n  directory exists, symlinks it to `~/.copilot/skills`.\n- Ollama is not started in the container: on the host it uses the GPU without container GPU setup, keeps pulled models across container rebuilds and matches how users run Codalado (details: README). `docker-compose.dev.yml` maps `host.docker.internal` to the host\n  (`extra_hosts: host-gateway`) and sets `OLLAMA_HOST` (used by Codalado) and `OLLAMA_API_BASE` (used by LiteLLM)\n  to `http://host.docker.internal:11434`. On a Linux host, Ollama listens on `127.0.0.1` by default and is\n  unreachable from the container. Bind it to the `docker0` address instead of `0.0.0.0`, so port 11434 stays closed\n  to external networks: in `systemctl edit ollama` set `Environment=\"OLLAMA_HOST=172.17.0.1:11434\"`, add\n  `After=docker.service` / `Wants=docker.service` (the address exists only once Docker is up) and\n  `Restart=on-failure`. The host `ollama` CLI then needs `OLLAMA_HOST=172.17.0.1:11434` in the shell too\n  (step-by-step commands: README, \"Ollama on the host for the dev container\").\n- **Known mismatches (fix only after agreeing with the owner):**\n  - ports 5000/8000 are forwarded although the MVP has no web server;",
+   "score": 0.027526395173453996,
+   "metadata": {
+    "path": "PROJECT.md",
+    "start_line": 345,
+    "end_line": 367,
+    "kind": "section",
+    "symbol": "PROJECT.md — Agent instructions for Codalado > 10. Dev environment",
+    "language": "markdown",
+    "source": "code",
+    "header": "[File: PROJECT.md | Section: PROJECT.md — Agent instructions for Codalado > 10. Dev environment]"
+   }
+  },
+  {
+   "chunk_id": "b3c0b0fca3be7f8a",
+   "doc_id": "README.md",
+   "content": "## Usage (planned CLI)\n\nRun commands from the target Git repository once Codalado is installed and available on `PATH`. During development, use `uv run codalado` from the Codalado source environment; the target project directory must be supplied or selected appropriately.\n\nImplemented now: `doctor` (runtime, config, Ollama and local model checks), `ask` (local model only, no session\ncontext), `chat` (history kept in memory for the session; local answers stream), `explain FILE`, `index build|status`,\n`search [--lexical]`, `answer`, `bench search` and the global `--config PATH` and `--verbose` options (`--verbose` logs each model request's\nmodel, latency and token counts, never its content). The other commands are planned. In `chat`, each message is\nrouted first:\n\n- run/show requests for Git, Ruff or pytest are recognised without a model, but running them from the chat is\n  not available yet;\n- chat and code questions, and messages the router is unsure about, are answered by the local model; inside a Git\n  repository it may call the read-only tools `read_file` and `search_code` (shown as `→ read_file(...)` lines), at\n  most 4 tool rounds per answer; tool output is not kept in the history;\n- complex tasks go to an external model only if `models.external` is configured: the local model shortens and\n  translates the prompt (falling back to the original when code or identifiers change), secrets are redacted and\n  forbidden files dropped, the approval screen shows the exact payload, the model and the cost estimate, and\n  nothing is sent unless you answer `y` (`s`/`a` switch the tier, anything else cancels). The answer is\n  translated into `output.language` and kept in the local chat history; the external model never gets the\n  history or any tools.\n\n`/usage` shows the session's external requests, tokens and cost; `/exit` or Ctrl-D leaves.\n\n`codalado explain FILE [--json]` explains one file of the current Git repository with the local model. The model\nmay first look at other project code with `read_file` and `search_code` (hybrid index: run `codalado index build`\nfirst), then answers with JSON constrained by a schema (summary, file kind, complexity, key points, symbols with\nline ranges, reasoning). The answer is validated against the file — every named symbol must occur in it and every\nline range must lie inside it — and an invalid answer is sent back with the errors for at most two corrections.\nSecret and config files, symlinks and paths outside the repository are refused before the model is asked.\n\n| Command | Description |\n| --- | --- |\n| `codalado doctor` | Check runtime and tool availability |\n| `codalado chat` | Start an interactive local-first chat |\n| `codalado ask \"Explain dependency injection\"` | Ask a question |\n| `codalado explain src/service.py` | Explain source code locally |\n| `codalado index build` | Build or update the local code index |\n| `codalado index status` | Show the index size and files changed since the last build |\n| `codalado search \"where is the discount calculated\"` | Search the codebase semantically |\n| `codalado answer \"how is the discount calculated?\"` | Answer from the code index with verified citations |\n| `codalado bench search bench/search-cases.yaml` | Measure recall@5 and MRR of keyword, semantic and hybrid search |\n| `codalado git status` | Show repository status |\n| `codalado git diff` | Show repository changes |\n| `codalado git commit-message` | Suggest a commit title from staged changes |\n| `codalado lint` | Run the configured linter |\n| `codalado test` | Run the project's tests (language pack or configured command) |\n| `codalado comments add src/service.py` | Generate temporary educational comments |\n| `codalado comments remove src/service.py` | Remove only Codalado educational comments |\n| `codalado generate-tests src/service.py` | Generate and review unit tests |\n| `codalado mcp list` | List configured MCP servers and allowed tools |\n| `codalado mcp serve` | Serve code search, symbol reading and patch proposals over MCP (stdio) |\n| `codalado agent \"find where the discount is computed and propose a patch\"` | Work toward a goal in steps; saving a patch proposal asks for approval |\n\nInside the chat, `/usage` displays session statistics and `/exit` ends the session. Code modification requests use a review-and-approval workflow.",
+   "score": 0.02628900949796472,
+   "metadata": {
+    "path": "README.md",
+    "start_line": 187,
+    "end_line": 241,
+    "kind": "section",
+    "symbol": "Codalado > Usage (planned CLI)",
+    "language": "markdown",
+    "source": "code",
+    "header": "[File: README.md | Section: Codalado > Usage (planned CLI)]"
+   }
+  },
+  {
+   "chunk_id": "7e977f506ddc43d6",
+   "doc_id": "Dockerfile.dev",
+   "content": "FROM python:3.15-slim-bookworm\n\nWORKDIR /app\n\nRUN apt-get update \\\n    && apt-get install -y --no-install-recommends \\\n        git \\\n        make \\\n        openssh-client \\\n        curl \\\n        ca-certificates \\\n    && rm -rf /var/lib/apt/lists/*\n\n# RTK (Rust Token Killer): compresses shell command output for AI agents\n# (Claude Code, GitHub Copilot). Hooks are configured in .claude/settings.json\n# and .github/hooks/rtk-rewrite.json. The binary is copied to /usr/local/bin so\n# it is on PATH for every user and for hook processes.\nRUN curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/refs/heads/master/install.sh | sh \\\n    && if ! command -v rtk >/dev/null 2>&1; then \\\n         for p in \"$HOME/.local/bin/rtk\" \"$HOME/.cargo/bin/rtk\"; do \\\n           [ -x \"$p\" ] && install -m 0755 \"$p\" /usr/local/bin/rtk && break; \\\n         done; \\\n       fi \\\n    && rtk --version\n\n# Claude Code CLI (native installer, no Node.js needed). Installs to\n# /root/.local/bin; config lives in $CLAUDE_CONFIG_DIR (a named volume in\n# docker-compose.dev.yml) so login survives container rebuilds.\nRUN curl -fsSL https://claude.ai/install.sh | bash \\\n    && /root/.local/bin/claude --version\n\nRUN python -m pip install --upgrade pip setuptools wheel uv \\\n    && python -m venv /opt/venv \\\n    && mkdir -p /root/.copilot\n\nENV PATH=\"/opt/venv/bin:/root/.local/bin:${PATH}\" \\\n    UV_PROJECT_ENVIRONMENT=/opt/venv \\\n    PYTHONUNBUFFERED=1 \\\n    PYTHONDONTWRITEBYTECODE=1 \\\n    CLAUDE_CONFIG_DIR=/root/.claude",
+   "score": 0.025693893735130847,
+   "metadata": {
+    "path": "Dockerfile.dev",
+    "start_line": 1,
+    "end_line": 40,
+    "kind": "window",
+    "symbol": null,
+    "language": null,
+    "source": "code",
+    "header": "[File: Dockerfile.dev]"
+   }
+  },
+  {
+   "chunk_id": "1f3a7c5560fb0b60",
+   "doc_id": "docs/specs/07-agent-and-mcp-server.md",
+   "content": "## Constraints\n\n- `agent_base`, `agent` and `dev_tools` are in the domain-isolation contract; `mcp` is a forbidden\n  import there (the SDK stays in `mcp_server` and `mcp_client`).\n- Offline tests use the SDK's in-process client and a fake model; the stdio tests start the real\n  server as a child process (no network). The in-process tests need a local socket pair for the\n  event loop: pytest runs with `--allow-unix-socket` (network sockets stay blocked).\n- Live check: Two live runs on `qwen3:8b` (20.12.2026, single runs, reliability not measured): a broad goal searched and read `security.py` in 7 tool calls and stopped with `budget_exceeded` (23 116 of 20 000 tokens, the documented overshoot of the last step); a narrow goal found the function in 2 steps and paused for approval of `save_patch_proposal`; after approval the server refused the model's diff (hunk header counted more lines than the hunk had), the model's identical retry was not run (`repeated_call`), and the run completed without a patch. The model's diffs are not reliable yet.\n- Not measured: the agent's reliability with `qwen3:8b`. Not included: applying proposals, HTTP\n  transport, configured third-party MCP servers (`mcp.servers`, `codalado mcp list`).",
+   "score": 0.024305555555555552,
+   "metadata": {
+    "path": "docs/specs/07-agent-and-mcp-server.md",
+    "start_line": 162,
+    "end_line": 171,
+    "kind": "section",
+    "symbol": "Spec 07 — Agent loop with guardrails and the Codalado MCP server > Constraints",
+    "language": "markdown",
+    "source": "code",
+    "header": "[File: docs/specs/07-agent-and-mcp-server.md | Section: Spec 07 — Agent loop with guardrails and the Codalado MCP server > Constraints]"
+   }
+  },
+  {
+   "chunk_id": "d6134a8d51a4e4a3",
+   "doc_id": "docs/security/threat-model.md",
+   "content": "## Top risks (OWASP Top 10 for LLM Applications 2025)\n\n| Risk | How it hits Codalado | Control |\n|---|---|---|\n| LLM01 Prompt Injection (indirect) | Instructions hidden in repo files, chunks or MCP results steer the local model | Model output is data: Pydantic validation, deny by default, static tool registry (`router`); attachments sent outside are fenced so a file cannot close its block, and the system message marks them as data (`gateway`); local rewrites of prompts and answers are accepted only if code, identifiers, length and language check out (`prompt_processor`); tool output and explained files are marked as data in the system prompts, and a code explanation is validated against the file it explains (`explain`); retrieved chunks reach the model in `<retrieved_chunk>` tags their content cannot close, and every citation of a grounded answer must name a chunk sent in that request and quote it verbatim (`grounded`) |\n| LLM02 Sensitive Information Disclosure | Keys or private code reach an external model, logs or error text | Redaction of provider errors (`security.redact`); in the External Gateway: forbidden files dropped, secrets redacted in the prompt and attachments (known formats and credential variable values), the assembled payload re-scanned, the exact read-only payload previewed, explicit approval per request, no history or tools sent (`gateway`). Residual: scanning is best effort (a secret of unknown format that is not in a credential variable passes), so the preview is the user's final check; Ollama errors are not redacted yet (local daemon only) |\n| LLM05 Improper Output Handling | Model text becomes a shell command, path or file write | No `shell=True`; argument lists, path checks, Unified Diff with `git apply --check` (Ruff `S` enforces the first) |\n| LLM06 Excessive Agency | Tool calls or MCP calls change files or run code unasked | Allowlist, schemas, per-call approval; external models get no tools. The local tool loop (`tool_loop`) offers only the read-only `read_file` and `search_code` (`code_skills`), approves nothing, answers unknown tools and invalid arguments with structured errors, and caps tool rounds (4), calls per reply (4) and tool output (8000 characters). The agent (`agent`, spec 07) runs a tool without approval only if it is read-only by Codalado's policy: the MCP server's `readOnlyHint` counts only for tools the user allowed as read-only (`mcp_client`), so a server that lies about its annotations still hits approval; a paused run resumes with exactly the stored call. Its only writing tool, `save_patch_proposal`, stores a validated diff under `.codalado/proposals/` and never touches the sources. The MCP server (`codalado mcp serve`) validates arguments with strict models (unknown fields, unsafe paths, symlinks refused), redacts and cuts its output, and names no host paths in errors; it is started without shell or credential variables (spawned by the MCP SDK, the one process not started by `runner`) |\n| LLM10 Unbounded Consumption | Repeated or oversized external requests run up the bill; a looping local model blocks the machine | Cost upper bound before approval (`max_tokens` = `max_output_tokens`, LiteLLM price table), per-request and per-session budget, unknown price refused; failed requests count at the estimate (`usage`). Local requests are capped by `num_predict` (`models.local.max_output_tokens`). Retries only for transient errors, at most two, with backoff; LiteLLM's own retries are off. Structured answers get at most two corrections (`structured`). The agent stops at `max_steps` (8; one more request may answer each approval decision, so every extra step needs a human) or a token budget (20 000, checked after each step, so the last step may overshoot) and on a repeated identical call (`loop_detected`) |",
+   "score": 0.02268170426065163,
+   "metadata": {
+    "path": "docs/security/threat-model.md",
+    "start_line": 15,
+    "end_line": 23,
+    "kind": "section",
+    "symbol": "Threat model (MVP v0.1.0) > Top risks (OWASP Top 10 for LLM Applications 2025)",
+    "language": "markdown",
+    "source": "code",
+    "header": "[File: docs/security/threat-model.md | Section: Threat model (MVP v0.1.0) > Top risks (OWASP Top 10 for LLM Applications 2025)]"
+   }
+  }
+ ]
+}

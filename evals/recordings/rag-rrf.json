@@ -1,0 +1,120 @@
+{
+ "version": 1,
+ "case_id": "rag-rrf",
+ "fingerprints": {
+  "answer": "02a69df7b396d3b7",
+  "judge": "803ea9b03efe3c04",
+  "case": "d4b1467de3b8586e"
+ },
+ "model": "qwen3:8b",
+ "replies": [
+  {
+   "content": "{\n  \"answer\": \"Keyword и vector search results are combined into one ranking using reciprocal rank fusion (RRF). The RRF method calculates a score for each chunk as the sum of 1/(60 + rank_r(d)) over the channels that returned the chunk, where ranks start from 1. Ties are broken by chunk_id, so the order of channels does not matter. Each channel contributes up to 50 candidates with the query's filters. This method ensures that both lexical and dense search results are merged into a single ranking.\",\n  \"insufficient_evidence\": false,\n  \"citations\": [\n    {\n      \"chunk_id\": \"d2432abe210a2f1a\",\n      \"quote\": \"RRF: reciprocal_rank_fusion(rankings, top_k): score(d) = Σ 1 / (60 + rank_r(d)) over the channels that returned d, ranks from 1, the channels' own scores ignored; ties are broken by chunk_id, so the order of channels does not matter.\"\n    },\n    {\n      \"chunk_id\": \"4f365018f9cafa6d\",\n      \"quote\": \"Ranks start at 1; the channels' own scores are ignored, only their order counts. Ties are broken by chunk_id, so the result does not depend on the channel order.\"\n    }\n  ]\n}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 2265,
+    "output_tokens": 295,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  },
+  {
+   "content": "{\n  \"answer\": \"Keyword и vector search results are combined into one ranking using reciprocal rank fusion (RRF). The RRF method calculates a score for each chunk as the sum of 1/(60 + rank_r(d)) over the channels that returned the chunk, where ranks start from 1. Ties are broken by chunk_id, so the order of channels does not matter. Each channel contributes up to 50 candidates with the query's filters. This method ensures that both lexical and dense search results are merged into a single ranking.\",\n  \"insufficient_evidence\": false,\n  \"citations\": [\n    {\n      \"chunk_id\": \"d2432abe210a2f1a\",\n      \"quote\": \"RRF: reciprocal_rank_fusion(rankings, top_k): score(d) = Σ 1 / (60 + rank_r(d)) over the channels that returned d, ranks from 1, the channels' own scores ignored; ties are broken by chunk_id, so the order of channels does not matter.\"\n    },\n    {\n      \"chunk_id\": \"4f365018f9cafa6d\",\n      \"quote\": \"Ranks start at 1; the channels' own scores are ignored, only their order counts. Ties are broken by chunk_id, so the result does not depend on the channel order.\"\n    }\n  ]\n}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 2648,
+    "output_tokens": 295,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  }
+ ],
+ "judge_model": null,
+ "judge_replies": [],
+ "chunks": [
+  {
+   "chunk_id": "d2432abe210a2f1a",
+   "doc_id": "docs/specs/06-hybrid-rag.md",
+   "content": "### Hybrid search (13.3)\n\nImplemented in `codalado.hybrid` (domain), `codalado.sqlite_index` and `codalado.ollama` (adapters).\n\n- **Lexical channel:** SQLite FTS5 with `bm25()`, implemented in `SqliteIndex.search`; the score is\n  `-bm25()`, so higher is better. FTS stores the text already split by\n  `bm25.tokenize()` (identifier parts from `snake_case`/`CamelCase`), because the FTS5 tokenizer does\n  not split identifiers. The query goes through the same `tokenize()`; each token is quoted and the\n  tokens are joined with `OR`, so `-`, `:`, `\"`, `AND`/`OR`/`NOT` and `*` in user input cannot break\n  or change the FTS query. A query without words returns nothing. FTS5 treats `_` as part of a word,\n  so identifiers match whole as well as by their parts.\n- **Dense channel:** `SqliteIndex.dense_search(vector, query)` (`HybridIndexPort`). Vectors are stored\n  as float32 BLOBs, L2-normalized at write time (a zero vector stays zero); similarity is the dot\n  product with the normalized query, computed with NumPy by a function registered with\n  `sqlite3.create_function`, so `WHERE <filters> ORDER BY similarity DESC, chunk_id LIMIT n` runs\n  inside SQLite; the score is the cosine similarity. A query vector of another dimension is refused.\n  Brute force is enough for a pet-project index (thousands of chunks).\n- **Pre-filtering:** both channels put the filters in their `WHERE` clause before `LIMIT` (tested: a\n  closer vector of another `source` never displaces a matching one).\n- **RRF:** `reciprocal_rank_fusion(rankings, top_k)`: `score(d) = Σ 1 / (60 + rank_r(d))` over the\n  channels that returned `d`, ranks from 1, the channels' own scores ignored; ties are broken by\n  `chunk_id`, so the order of channels does not matter. Each channel contributes `CANDIDATES` (50)\n  candidates with the query's filters.\n- **Embedding model:** `OllamaEmbedder` (`/api/embed`, `truncate=True`, batches of `batch_size`,\n  retries of transient errors, a log line with model, text count and latency, never text) checks one\n  finite vector per text, all of the same length. `embed_documents` and `embed_query` add the\n  configured task prefixes (none for `bge-m3`; `nomic-embed-text` needs `search_document: ` /\n  `search_query: `). Config: `models.embedding` (default `bge-m3`, chosen by the evaluation below;\n  `null` turns semantic search off).\n- **Vectors belong to one model:** the store records `embedding_model`. The indexer embeds the header\n  and text of every new or changed chunk; if the index holds vectors of another model, or none, it\n  re-embeds every file. `apply` with another model (or `None`) drops all stored vectors first. If the\n  model fails during a build, the build still succeeds without vectors and reports why\n  (`BuildStats.embedding_notice`); the next build with a working model embeds everything.\n- **Fallback:** `HybridRetriever(index, embedder)` implements `RetrieverPort`.\n  `search_with_mode(query)` returns the chunks, the mode (`hybrid` or `lexical`) and a notice. Without\n  an embedder it is lexical and silent (`--lexical`, or `models.embedding: null`, which the CLI\n  reports itself); with an index whose vectors are of another model or missing, or a query the model\n  cannot embed, it is lexical and the notice says why and how to fix it.\n- **CLI:** `codalado index build` reports the embedded chunk count or why vectors were not built;\n  `index status` shows the vectors' model; `codalado search` is hybrid unless `--lexical` (which never\n  calls a model); chat and `explain` give `search_code` the hybrid retriever.\n- Indexing and search never call external APIs; embeddings come only from the local Ollama.",
+   "score": 0.029571646010002173,
+   "metadata": {
+    "path": "docs/specs/06-hybrid-rag.md",
+    "start_line": 128,
+    "end_line": 170,
+    "kind": "section",
+    "symbol": "Spec 06 — Hybrid RAG over the project code > Rules > Hybrid search (13.3)",
+    "language": "markdown",
+    "source": "code",
+    "header": "[File: docs/specs/06-hybrid-rag.md | Section: Spec 06 — Hybrid RAG over the project code > Rules > Hybrid search (13.3)]"
+   }
+  },
+  {
+   "chunk_id": "f724535df968fe82",
+   "doc_id": "docs/specs/04-code-index.md",
+   "content": "### Lexical search\n\n- `tokenize`: words of letters, digits and `_` (any script, so Russian text works), lower-cased;\n  an identifier also yields its parts split on `_` and `CamelCase` boundaries (`parseHTTPResponse`\n  → `parse`, `http`, `response`). Tokens shorter than 2 characters are dropped.\n- A chunk's document is its contextual header (path, symbol, language) and text. Ranking is\n  SQLite FTS5 `bm25()` since ADR 0002 (spec 06, \"Hybrid search\"); the pure-Python BM25 was removed.",
+   "score": 0.026830135039090264,
+   "metadata": {
+    "path": "docs/specs/04-code-index.md",
+    "start_line": 91,
+    "end_line": 97,
+    "kind": "section",
+    "symbol": "Spec 04 — Code index (lexical part) > Rules > Lexical search",
+    "language": "markdown",
+    "source": "code",
+    "header": "[File: docs/specs/04-code-index.md | Section: Spec 04 — Code index (lexical part) > Rules > Lexical search]"
+   }
+  },
+  {
+   "chunk_id": "4f365018f9cafa6d",
+   "doc_id": "src/codalado/hybrid.py",
+   "content": "def reciprocal_rank_fusion(\n    rankings: Sequence[Sequence[RetrievedChunk]], top_k: int, k: int = RRF_K\n) -> list[RetrievedChunk]:\n    \"\"\"Best ``top_k`` chunks by ``sum(1 / (k + rank))`` over the rankings that hold them.\n\n    Ranks start at 1; the channels' own scores are ignored, only their order counts.\n    Ties are broken by ``chunk_id``, so the result does not depend on the channel order.\n    \"\"\"\n    scores: dict[str, float] = {}\n    chunks: dict[str, RetrievedChunk] = {}\n    for ranking in rankings:\n        for rank, chunk in enumerate(ranking, start=1):\n            scores[chunk.chunk_id] = scores.get(chunk.chunk_id, 0.0) + 1 / (k + rank)\n            chunks.setdefault(chunk.chunk_id, chunk)\n    best = sorted(scores, key=lambda chunk_id: (-scores[chunk_id], chunk_id))[:top_k]\n    return [replace(chunks[chunk_id], score=scores[chunk_id]) for chunk_id in best]",
+   "score": 0.026702720973466286,
+   "metadata": {
+    "path": "src/codalado/hybrid.py",
+    "start_line": 23,
+    "end_line": 38,
+    "kind": "function",
+    "symbol": "reciprocal_rank_fusion",
+    "language": "python",
+    "source": "code",
+    "header": "[File: src/codalado/hybrid.py | Symbol: reciprocal_rank_fusion | Language: python]"
+   }
+  },
+  {
+   "chunk_id": "0c2b9fa22418f174",
+   "doc_id": "src/codalado/sqlite_index.py",
+   "content": "    def dense_search(self, vector: Sequence[float], query: SearchQuery) -> list[RetrievedChunk]:\n        \"\"\"Vector channel: cosine similarity in SQL, filters before ``LIMIT``.\"\"\"\n        target = _normalized(vector)\n        where, params = _filter_sql(query.filters)\n        sql = (\n            f\"SELECT {_COLUMNS}, similarity(v.vector) AS similarity \"  # noqa: S608 - fixed columns and clauses\n            f\"FROM vectors AS v JOIN chunks AS c ON c.id = v.chunk WHERE 1 = 1{where} \"\n            \"ORDER BY similarity DESC, c.chunk_id LIMIT :limit\"\n        )\n        with self._reader() as connection:\n            if connection is None:\n                raise RetrievalError(f\"no code index yet: {_REBUILD}\")\n            dimensions = _meta(connection, \"dimensions\")\n            if dimensions is not None and int(dimensions) != len(target):\n                raise RetrievalError(\n                    f\"query vector dimension {len(target)} does not match the index \"\n                    f\"({dimensions}): {_REBUILD}\"\n                )\n            # Stored vectors are unit length, so the dot product is the cosine similarity.\n            connection.create_function(\n                \"similarity\",\n                1,\n                lambda blob: float(np.frombuffer(blob, dtype=np.float32) @ target),\n                deterministic=True,\n            )\n            try:\n                rows = connection.execute(sql, {**params, \"limit\": query.top_k}).fetchall()\n            except sqlite3.Error:\n                raise RetrievalError(f\"the code index is damaged: {_REBUILD}\") from None\n        return [_retrieved(row[:-1], row[-1]) for row in rows]",
+   "score": 0.0264301860545992,
+   "metadata": {
+    "path": "src/codalado/sqlite_index.py",
+    "start_line": 148,
+    "end_line": 177,
+    "kind": "function",
+    "symbol": "SqliteIndex.dense_search",
+    "language": "python",
+    "source": "code",
+    "header": "[File: src/codalado/sqlite_index.py | Symbol: SqliteIndex.dense_search | Language: python]"
+   }
+  },
+  {
+   "chunk_id": "16c20a1107f2ffa9",
+   "doc_id": "tests/test_search_eval.py",
+   "content": "    def __init__(self, results: dict[str, list[RetrievedChunk]]) -> None:\n        self.results = results\n        self.queries: list[SearchQuery] = []",
+   "score": 0.025779967159277502,
+   "metadata": {
+    "path": "tests/test_search_eval.py",
+    "start_line": 66,
+    "end_line": 68,
+    "kind": "function",
+    "symbol": "ScriptedSearch.__init__",
+    "language": "python",
+    "source": "code",
+    "header": "[File: tests/test_search_eval.py | Symbol: ScriptedSearch.__init__ | Language: python]"
+   }
+  }
+ ]
+}

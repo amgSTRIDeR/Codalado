@@ -1,0 +1,61 @@
+{
+ "version": 1,
+ "case_id": "agent-multistep-annotations",
+ "fingerprints": {
+  "agent": "21f0f1de157d13a2",
+  "judge": "803ea9b03efe3c04",
+  "case": "0f07834197fa69c5"
+ },
+ "model": "qwen3:8b",
+ "replies": [
+  {
+   "content": "",
+   "tool_calls": [
+    {
+     "name": "search_code",
+     "arguments": {
+      "query": "tool annotations",
+      "kind": "function",
+      "limit": 10
+     }
+    }
+   ],
+   "usage": {
+    "input_tokens": 574,
+    "output_tokens": 34,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  },
+  {
+   "content": "The tool annotations for Codalado's MCP server are declared in the `_strict_tool` function in `src/codalado/mcp_server.py`. This function defines the tools and their annotations, including `read_only_hint`, `idempotent_hint`, and `destructive_hint`.\n\nFrom the test files, we can identify which tools are read-only and which are destructive:\n\n1. **`search_code`**:\n   - **Read-only**: Yes\n   - **Destructive**: No\n\n2. **`read_symbol_context`**:\n   - **Read-only**: Yes\n   - **Destructive**: No\n\n3. **`save_patch_proposal`**:\n   - **Read-only**: No\n   - **Destructive**: Yes\n\nThese annotations are used to determine the behavior of the tools when they are executed, such as whether they can be safely called multiple times (`idempotent`) or if they modify the project state (`destructive`).",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 2599,
+    "output_tokens": 199,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  }
+ ],
+ "judge_model": "qwen3:8b",
+ "judge_replies": [
+  {
+   "content": "{\n  \"reasoning\": \"The answer correctly identifies that `search_code` and `read_symbol_context` are read-only, and `save_patch_proposal` is destructive, as specified in the rubric. It also correctly mentions the location of the tool annotations in `_strict_tool` function in `src/codalado/mcp_server.py` and the types of annotations used. All facts from the reference rubric are covered.\",\n  \"verdict\": \"PASS\"\n}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 408,
+    "output_tokens": 97,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  }
+ ],
+ "chunks": null
+}

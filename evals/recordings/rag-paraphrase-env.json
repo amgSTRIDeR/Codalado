@@ -1,0 +1,133 @@
+{
+ "version": 1,
+ "case_id": "rag-paraphrase-env",
+ "fingerprints": {
+  "answer": "02a69df7b396d3b7",
+  "judge": "803ea9b03efe3c04",
+  "case": "b19d84c3bd0f4fe2"
+ },
+ "model": "qwen3:8b",
+ "replies": [
+  {
+   "content": "{\n  \"answer\": \"Помощник, который исключает переменные окружения с секретами из окружения дочерних процессов, это функция `without_secret_env` из модуля `security.py`. Эта функция создает копию `environ` без переменных, связанных с учетными данными, используя суффиксы `_SECRET_ENV_SUFFIXES` для определения таких переменных.\",\n  \"insufficient_evidence\": false,\n  \"citations\": [\n    {\n      \"chunk_id\": \"635da40995c25aa0\",\n      \"quote\": \"return {\\n        name: value\\n        for name, value in environ.items()\\n        if not name.upper().endswith(_SECRET_ENV_SUFFIXES)\\n    }\"\n    },\n    {\n      \"chunk_id\": \"702b9439047dd7cc\",\n      \"quote\": \"The environment is the current one minus credential variables (`without_secret_env`).\"\n    }\n  ]\n}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 2589,
+    "output_tokens": 227,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  }
+ ],
+ "judge_model": "qwen3:8b",
+ "judge_replies": [
+  {
+   "content": "{\n  \"reasoning\": \"The answer correctly identifies the `without_secret_env` function from `security.py` as the helper that removes secret environment variables from the child process environment. This is supported by the context, which explicitly describes the purpose of this function and the suffixes it uses to identify secret variables. The answer does not invent any names, files, or behaviors and aligns with the reference facts.\",\n  \"verdict\": \"PASS\"\n}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 2523,
+    "output_tokens": 93,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  },
+  {
+   "content": "{\n  \"reasoning\": \"The answer correctly identifies the `without_secret_env` function in `security.py` as the helper that removes secret environment variables from the child process environment. It also mentions that the function uses `_SECRET_ENV_SUFFIXES` to determine which variables to drop, which aligns with the reference fact that the function filters out variables ending in `_API_KEY`, `_API_BASE`, and `_TOKEN`. The answer is complete and accurate based on the provided context and reference facts.\",\n  \"verdict\": \"PASS\"\n}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 2494,
+    "output_tokens": 109,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  }
+ ],
+ "chunks": [
+  {
+   "chunk_id": "635da40995c25aa0",
+   "doc_id": "src/codalado/security.py",
+   "content": "def without_secret_env(environ: Mapping[str, str]) -> dict[str, str]:\n    \"\"\"A copy of ``environ`` without credential variables, for child processes.\"\"\"\n    return {\n        name: value\n        for name, value in environ.items()\n        if not name.upper().endswith(_SECRET_ENV_SUFFIXES)\n    }",
+   "score": 0.03200204813108039,
+   "metadata": {
+    "path": "src/codalado/security.py",
+    "start_line": 127,
+    "end_line": 133,
+    "kind": "function",
+    "symbol": "without_secret_env",
+    "language": "python",
+    "source": "code",
+    "header": "[File: src/codalado/security.py | Symbol: without_secret_env | Language: python]"
+   }
+  },
+  {
+   "chunk_id": "fd3dcd73901b9cc4",
+   "doc_id": "tests/conftest.py",
+   "content": "\"\"\"Test isolation contract.\n\nEvery test runs offline, without an Ollama daemon and without API keys:\n\n* ``--disable-socket`` (pyproject.toml) makes any real network call fail.\n* ``_isolate_environment`` (autouse) strips provider credentials, pins\n  ``OLLAMA_HOST`` and runs each test in a temporary directory, so a\n  developer's shell or ``config.yaml`` cannot leak into tests.\n* ``ollama_api`` mocks the Ollama HTTP API with respx.\n* ``fake_llm`` replaces the LiteLLM boundary in ``codalado.llm``.\n* ``fake_embedder`` is a deterministic ``EmbeddingPort`` (``FakeEmbeddingAdapter``).\n\nTests that need a real model are marked ``@pytest.mark.real_llm`` and are\ndeselected by default; run them with\n``pytest -m real_llm --force-enable-socket`` (``-p no:socket`` would break the\n``--disable-socket`` option in addopts).\n\"\"\"\n\nimport hashlib\nimport os\nfrom collections.abc import Sequence\nfrom pathlib import Path\nfrom types import SimpleNamespace\nfrom unittest.mock import MagicMock\n\nimport pytest\nimport respx\nfrom hypothesis import settings\nfrom hypothesis.database import DirectoryBasedExampleDatabase\n\nfrom codalado.bm25 import tokenize\nfrom codalado.llm_base import LLMError\n\n# litellm downloads its model price map on import unless told not to.\nos.environ[\"LITELLM_LOCAL_MODEL_COST_MAP\"] = \"True\"\n\n# Property-based tests: at least 200 generated examples per test.\n# The example database path is absolute because ``_isolate_environment`` changes\n# the working directory, which would otherwise scatter it across tmp dirs.\n# On CI the run is derandomized so a red build is reproducible and never flaky.\nsettings.register_profile(\n    \"default\",\n    max_examples=200,\n    database=DirectoryBasedExampleDatabase(\n        Path(__file__).resolve().parent.parent / \".hypothesis\" / \"examples\"\n    ),\n)\nsettings.register_profile(\"ci\", max_examples=200, derandomize=True, database=None)\nsettings.load_profile(\"ci\" if os.environ.get(\"CI\") else \"default\")\n\nTEST_OLLAMA_URL = \"http://ollama.test:11434\"\n# Captured before ``_isolate_environment`` overrides it, for ``real_ollama``.\n_REAL_OLLAMA_HOST = os.environ.get(\"OLLAMA_HOST\")\n\n_SECRET_ENV_SUFFIXES = (\"_API_KEY\", \"_API_BASE\", \"_TOKEN\")\n_SECRET_ENV_NAMES = {\"AWS_ACCESS_KEY_ID\", \"AWS_SECRET_ACCESS_KEY\", \"AZURE_API_VERSION\"}",
+   "score": 0.029631255487269532,
+   "metadata": {
+    "path": "tests/conftest.py",
+    "start_line": 1,
+    "end_line": 56,
+    "kind": "module",
+    "symbol": null,
+    "language": "python",
+    "source": "code",
+    "header": "[File: tests/conftest.py | Language: python]"
+   }
+  },
+  {
+   "chunk_id": "f2766d44201866df",
+   "doc_id": "docs/architecture.md",
+   "content": "## Commands and modules\n\nWho calls what, from the command line to outside processes. Dashed boxes are processes or\nservices outside Codalado's Python code.\n\n```mermaid\nflowchart LR\n    user([User in a terminal])\n\n    subgraph cli[\"cli (composition root)\"]\n        direction TB\n        doctor[\"doctor\"]\n        ask[\"ask\"]\n        chat[\"chat\"]\n        explainCmd[\"explain FILE\"]\n        indexCmd[\"index build / status\"]\n        searchCmd[\"search\"]\n        answerCmd[\"answer\"]\n        bench[\"bench search\"]\n        agentCmd[\"agent GOAL\"]\n        serve[\"mcp serve\"]\n    end\n\n    subgraph domain[\"domain\"]\n        direction TB\n        session[\"session · router · gateway<br/>prompt_processor · usage\"]\n        toolLoop[\"tool_loop · code_skills\"]\n        explain[\"explain · structured\"]\n        indexer[\"index · chunking\"]\n        hybrid[\"hybrid (RRF)\"]\n        grounded[\"grounded\"]\n        evalMod[\"search_eval\"]\n        agent[\"agent (AgentRunner)\"]\n        devTools[\"dev_tools\"]\n        security[\"security · workspace\"]\n    end\n\n    subgraph adapters[\"adapters\"]\n        direction TB\n        ollamaA[\"ollama\"]\n        llmA[\"llm (LiteLLM)\"]\n        sqliteA[\"sqlite_index\"]\n        gitA[\"git → runner\"]\n        mcpClient[\"mcp_client\"]\n        mcpServer[\"mcp_server\"]\n    end\n\n    ollama[(\"Ollama: chat + embeddings\")]\n    external[(\"External LLM via LiteLLM\")]\n    db[(\".codalado/index/index.db\")]\n    proposals[(\".codalado/proposals/*.diff\")]\n    gitBin[(\"git\")]\n    child[[\"child process: codalado mcp serve\"]]\n    inspector([MCP Inspector / Claude Code])\n\n    user --> cli\n    doctor --> ollamaA\n    ask --> ollamaA\n    chat --> session --> toolLoop\n    session --> llmA\n    explainCmd --> explain --> toolLoop\n    toolLoop --> hybrid\n    indexCmd --> indexer --> sqliteA\n    indexCmd --> gitA\n    searchCmd --> hybrid\n    answerCmd --> grounded --> hybrid\n    bench --> evalMod --> hybrid\n    hybrid --> sqliteA\n    hybrid --> ollamaA\n    agentCmd --> agent\n    agent -- \"LLMPort: stream + tools\" --> ollamaA\n    agent -- \"ToolExecutorPort\" --> mcpClient\n    mcpClient -- \"stdio JSON-RPC\" --> child\n    child -.-> serve\n    inspector -- \"stdio JSON-RPC\" --> serve\n    serve --> mcpServer --> devTools\n    devTools --> hybrid\n    devTools --> security\n    devTools -- \"save_patch_proposal\" --> proposals\n    ollamaA --> ollama\n    llmA --> external\n    sqliteA --> db\n    gitA --> gitBin\n```\n\nExternal requests leave only through `gateway` → `llm` after a secret scan, a payload\npreview and the user's approval (spec 02). The agent and the MCP server never reach an\nexternal model.",
+   "score": 0.028169014084507043,
+   "metadata": {
+    "path": "docs/architecture.md",
+    "start_line": 12,
+    "end_line": 99,
+    "kind": "section",
+    "symbol": "Architecture overview > Commands and modules",
+    "language": "markdown",
+    "source": "code",
+    "header": "[File: docs/architecture.md | Section: Architecture overview > Commands and modules]"
+   }
+  },
+  {
+   "chunk_id": "702b9439047dd7cc",
+   "doc_id": "docs/specs/03-skill-engine.md",
+   "content": "### Command runner\n\n- `args` must be a non-empty sequence of non-empty strings; a bare `str` is rejected (it would\n  otherwise be a one-element command and invites shell-style strings).\n- `timeout_s` must be positive. On timeout the child is killed and `timed_out=True`.\n- `cwd` must be an existing directory inside the resolved workspace.\n- The environment is the current one minus credential variables (`without_secret_env`).\n- `subprocess.run` with `shell=False`, `stdin=DEVNULL`, captured output decoded as UTF-8 with\n  `errors=\"replace\"`. A missing executable → `RunnerError`.\n- The runner never decides *what* to run: allowed commands come from language packs and skills.",
+   "score": 0.025827404887101765,
+   "metadata": {
+    "path": "docs/specs/03-skill-engine.md",
+    "start_line": 128,
+    "end_line": 137,
+    "kind": "section",
+    "symbol": "Spec 03 — Skill Engine foundation > Rules > Command runner",
+    "language": "markdown",
+    "source": "code",
+    "header": "[File: docs/specs/03-skill-engine.md | Section: Spec 03 — Skill Engine foundation > Rules > Command runner]"
+   }
+  },
+  {
+   "chunk_id": "936638a079ccfaea",
+   "doc_id": "PROJECT.md",
+   "content": "## 6. Hard security rules (never relax them, whatever the deadline)\n\nThese are the core of the product. When time is short, cut UX, not these guarantees:\n\n1. **No external requests without** secret scanning, showing the exact outgoing payload, a cost estimate and explicit\n   approval. A user refusal means nothing is sent. This needs negative tests.\n2. **No arbitrary shell commands from the model.** Only registered tools with validated arguments.\n   Invalid JSON or uncertainty → deny by default.\n3. **Paths** are restricted to the project workspace (guard against `..`, absolute paths, symlinks).\n4. **File changes** only via Unified Diff: validate paths and operations, `git apply --check`, apply in a temporary\n   copy, run checks, preview, get approval. Only then write to the original.\n   The MVP forbids deletions, renames, binary patches, symlinks and complex multi-file changes.\n5. **The user's uncommitted changes are protected.** Never use `git reset --hard`, `git checkout -- .`, `git clean`\n   or similar to \"roll back\". No automatic commits — only suggested commit messages.\n6. **Generated code/tests run only after the user's approval** of the exact command, in a temporary copy of the\n   project, with a timeout and an environment without secrets. Never run generated code automatically. Docker is\n   not required: Codalado runs wherever the user installed it (host or the project's dev container); network and\n   files outside the copy are not isolated, and the docs must say so. A config option to disable the approval may\n   come later (approval stays on by default).\n7. **Secrets** come only from environment variables (`OPENAI_API_KEY`, etc.). Never commit `config.yaml`, `.env`\n   or keys. LLM output and the content of the analyzed project are untrusted data.\n8. **Removing educational comments** is strictly deterministic (tree-sitter), no LLM; the syntax tree and regular developer\n   comments must be preserved.\n9. **Code index** never includes forbidden files (secrets, `config.yaml`, `.env`) or symlinks, and is built without\n   external APIs. Retrieved chunks are untrusted data; if they go to an external model, the External Gateway applies.\n10. **MCP servers** are enabled only from config; only allowlisted tools are registered; arguments are validated\n    against the tool schema; every call needs approval unless the *user* marked the tool `read_only` (server\n    annotations are untrusted); servers start without a shell, with secrets stripped from the environment and with\n    timeouts; `network: true` servers go through the External Gateway; results are untrusted and size-limited.\n\nEducational comment markers:\n\n```python\n# @codalado:learn:begin\n# ...explanation...\n# @codalado:learn:end\n```",
+   "score": 0.02581612258494337,
+   "metadata": {
+    "path": "PROJECT.md",
+    "start_line": 230,
+    "end_line": 266,
+    "kind": "section",
+    "symbol": "PROJECT.md — Agent instructions for Codalado > 6. Hard security rules (never relax them, whatever the deadline)",
+    "language": "markdown",
+    "source": "code",
+    "header": "[File: PROJECT.md | Section: PROJECT.md — Agent instructions for Codalado > 6. Hard security rules (never relax them, whatever the deadline)]"
+   }
+  }
+ ]
+}

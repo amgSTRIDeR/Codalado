@@ -1,0 +1,77 @@
+{
+ "version": 1,
+ "case_id": "agent-patch-hitl",
+ "fingerprints": {
+  "agent": "21f0f1de157d13a2",
+  "judge": "803ea9b03efe3c04",
+  "case": "a55ea687ccc2ba5d"
+ },
+ "model": "qwen3:8b",
+ "replies": [
+  {
+   "content": "",
+   "tool_calls": [
+    {
+     "name": "search_code",
+     "arguments": {
+      "path_prefix": "src/codalado",
+      "query": "tokenize",
+      "kind": "function"
+     }
+    }
+   ],
+   "usage": {
+    "input_tokens": 577,
+    "output_tokens": 37,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  },
+  {
+   "content": "",
+   "tool_calls": [
+    {
+     "name": "read_symbol_context",
+     "arguments": {
+      "end_line": 29,
+      "path": "src/codalado/bm25.py",
+      "start_line": 16
+     }
+    }
+   ],
+   "usage": {
+    "input_tokens": 1670,
+    "output_tokens": 45,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  },
+  {
+   "content": "",
+   "tool_calls": [
+    {
+     "name": "save_patch_proposal",
+     "arguments": {
+      "diff": "diff --git a/src/codalado/bm25.py b/src/codalado/bm25.py\nindex 8a8b17fa6d24f1cb..32a8e55012e39245 100644\n--- a/src/codalado/bm25.py\n+++ b/src/codalado/bm25.py\n@@ -17,6 +17,7 @@\n     \"\"\"Lower-cased words; an identifier is followed by its ``_``/CamelCase parts.\"\"\"\n     tokens: list[str] = []\n     for word in _WORD.findall(text):\n+    \"\"\"Lower-cased words; an identifier is followed by its ``_``/CamelCase parts.\"\"\"\n     tokens: list[str] = []\n     for word in _WORD.findall(text):\n         whole = word.lower()",
+      "title": "Add docstring to tokenize function"
+     }
+    }
+   ],
+   "usage": {
+    "input_tokens": 1945,
+    "output_tokens": 235,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  }
+ ],
+ "judge_model": null,
+ "judge_replies": [],
+ "chunks": null
+}

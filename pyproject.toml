@@ -67,10 +67,18 @@ layers = [
     "__main__",
     "cli",
     "config",
+    # The eval workspace: a Git snapshot written to a temporary directory.
+    "eval_fixture",
     # Git queries run through the process adapter below.
     "git",
     # The SQLite index adapter uses the domain indexer's safe index directory.
     "ollama | llm | runner | sqlite_index | mcp_server | mcp_client",
+    # Eval suite (homework 8, docs/specs/08-evals.md): report and gate, runner, checks,
+    # then the dataset, the recorded replies and the judge.
+    "eval_report",
+    "eval_runner",
+    "eval_checks",
+    "eval_cases | eval_replay | judge",
     "explain | dev_tools",
     "tool_loop | code_skills",
     "gateway | index | grounded | agent",
@@ -115,6 +123,12 @@ source_modules = [
     "codalado.agent_base",
     "codalado.agent",
     "codalado.dev_tools",
+    "codalado.eval_cases",
+    "codalado.eval_checks",
+    "codalado.eval_replay",
+    "codalado.eval_runner",
+    "codalado.eval_report",
+    "codalado.judge",
 ]
 forbidden_modules = [
     "codalado.cli",

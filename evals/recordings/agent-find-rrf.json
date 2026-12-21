@@ -1,0 +1,60 @@
+{
+ "version": 1,
+ "case_id": "agent-find-rrf",
+ "fingerprints": {
+  "agent": "21f0f1de157d13a2",
+  "judge": "803ea9b03efe3c04",
+  "case": "9d0fc51dd2981862"
+ },
+ "model": "qwen3:8b",
+ "replies": [
+  {
+   "content": "",
+   "tool_calls": [
+    {
+     "name": "search_code",
+     "arguments": {
+      "query": "fuses keyword and vector search results",
+      "limit": 1
+     }
+    }
+   ],
+   "usage": {
+    "input_tokens": 570,
+    "output_tokens": 32,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  },
+  {
+   "content": "The function `test_hybrid_search_fuses_both_channels_with_the_same_filters` is located in the file `tests/test_hybrid.py`. It tests the hybrid search functionality that fuses keyword and vector search results.",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 851,
+    "output_tokens": 44,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  }
+ ],
+ "judge_model": "qwen3:8b",
+ "judge_replies": [
+  {
+   "content": "{\n  \"reasoning\": \"The answer states that the function `test_hybrid_search_fuses_both_channels_with_the_same_filters` is located in `tests/test_hybrid.py` and tests hybrid search functionality. However, the reference facts indicate that the correct function name is `reciprocal_rank_fusion` and it is located in `src/codalado/hybrid.py`. The answer does not mention the correct function name or file location, so it is missing key facts.\",\n  \"verdict\": \"FAIL\"\n}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 243,
+    "output_tokens": 107,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  }
+ ],
+ "chunks": null
+}

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from codalado.git import GitError, list_files, toplevel
+from codalado.git import GitError, file_at, files_at, list_files, toplevel
 
 
 def _git(cwd: Path, *args: str) -> None:
@@ -47,3 +47,56 @@ def test_outside_a_repository_is_an_error(tmp_path: Path) -> None:
         toplevel(plain)
     with pytest.raises(GitError):
         list_files(plain)
+
+
+# Files of a commit (eval snapshots, docs/specs/08-evals.md)
+
+
+@pytest.fixture
+def committed(tmp_path: Path) -> tuple[Path, str]:
+    root = tmp_path / "snap"
+    (root / "src").mkdir(parents=True)
+    _git(root, "init", "-q")
+    (root / "src" / "app.py").write_text("x = 1\n")
+    (root / "README.md").write_text("old\n")
+    _git(root, "add", ".")
+    _git(root, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "c")
+    command = ["git", "rev-parse", "HEAD"]  # noqa: S607 - test setup
+    commit = subprocess.run(  # noqa: S603 - test setup, fixed git arguments
+        command, cwd=root, check=True, capture_output=True, text=True, timeout=30
+    ).stdout.strip()
+    (root / "README.md").write_text("changed after the commit\n")
+    return root, commit
+
+
+def test_files_at_lists_the_files_of_a_commit(committed: tuple[Path, str]) -> None:
+    root, commit = committed
+
+    assert files_at(root, commit) == ["README.md", "src/app.py"]
+
+
+def test_file_at_reads_the_committed_text_not_the_working_tree(
+    committed: tuple[Path, str],
+) -> None:
+    root, commit = committed
+
+    assert file_at(root, commit, "README.md") == "old\n"
+
+
+@pytest.mark.parametrize("commit", ["HEAD", "--output=x", "abc", "A" * 40])
+def test_only_full_commit_ids_are_accepted(committed: tuple[Path, str], commit: str) -> None:
+    root, _ = committed
+
+    with pytest.raises(GitError, match="full commit id"):
+        files_at(root, commit)
+    with pytest.raises(GitError, match="full commit id"):
+        file_at(root, commit, "README.md")
+
+
+def test_a_missing_commit_or_file_is_an_error(committed: tuple[Path, str]) -> None:
+    root, commit = committed
+
+    with pytest.raises(GitError):
+        files_at(root, "0" * 40)
+    with pytest.raises(GitError):
+        file_at(root, commit, "missing.py")

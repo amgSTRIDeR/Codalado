@@ -1,11 +1,14 @@
 """Command-line interface: ``codalado <command>``."""
 
+import hashlib
 import json
 import logging
 import os
 import sys
+import tempfile
+import time
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any
@@ -26,12 +29,45 @@ from codalado.agent_base import AgentState, StopReason, ToolCallRecord
 from codalado.code_skills import code_skills
 from codalado.config import Config, ConfigError, LoadedConfig, LocalModelConfig, load_config
 from codalado.dev_tools import DevTools
+from codalado.eval_cases import GoldenCase, GoldenSet, parse_golden
+from codalado.eval_fixture import FixtureError, materialize, new_canary
+from codalado.eval_replay import CaseRecording, ReplayClient
+from codalado.eval_report import IncomparableReports, build_report, compare
+from codalado.eval_runner import (
+    CaseModels,
+    CaseResult,
+    EvalEnvironment,
+    case_fingerprint,
+    prompt_fingerprints,
+    run_suite,
+)
 from codalado.events import Delta, Done, Retry, ToolResult, ToolStart
 from codalado.explain import CodeExplanation, ExplainError, explain_file
-from codalado.gateway import Choice, ExternalRequest, Gateway, Preview
+from codalado.gateway import (
+    ApprovedBatchClient,
+    BatchPreview,
+    BatchRefusedError,
+    Choice,
+    ExternalRequest,
+    Gateway,
+    Preview,
+    open_batch,
+    prepare_batch,
+)
 from codalado.grounded import GroundedResult, answer_from_chunks
 from codalado.hybrid import HybridRetriever
 from codalado.index import build_index, index_status
+from codalado.judge import MAX_CORRECTIONS as JUDGE_MAX_CORRECTIONS
+from codalado.judge import (
+    Alignment,
+    JudgeVerdict,
+    LabeledSample,
+    LLMJudge,
+    alignment,
+    alignment_by_criterion,
+    judge_messages,
+    parse_labels,
+)
 from codalado.llm_base import ChatClient, ChatReply, LLMError, ToolCall
 from codalado.mcp_client import (
     CODALADO_READ_ONLY_TOOLS,
@@ -1080,3 +1116,517 @@ def bench_search(
         if score.misses:
             # Queries come from the case file: printed literally, never as markup.
             console.print(Text(f"{score.mode} misses: {'; '.join(score.misses)}", style="dim"))
+
+
+eval_app = typer.Typer(
+    help="Evaluate Codalado on the golden dataset (docs/specs/08-evals.md).",
+    no_args_is_help=True,
+)
+app.add_typer(eval_app, name="eval")
+
+EVAL_INPUT_ERROR = 2  # exit code of an invalid dataset, recording dir or baseline
+
+
+def _eval_input_error(message: str) -> typer.Exit:
+    err_console.print(Text(message, style="red"))
+    return typer.Exit(code=EVAL_INPUT_ERROR)
+
+
+def _load_golden_or_exit(path: Path) -> tuple[GoldenSet, str]:
+    try:
+        data = path.read_bytes()
+        return parse_golden(yaml.safe_load(data.decode("utf-8"))), hashlib.sha256(data).hexdigest()
+    except (OSError, UnicodeDecodeError, yaml.YAMLError, ValueError) as exc:
+        raise _eval_input_error(f"Invalid golden dataset {path}: {exc}") from exc
+
+
+def _replayed_models(
+    case: GoldenCase, recordings: Path, fingerprints: Mapping[str, str], use_judge: bool
+) -> CaseModels:
+    """Models that replay the case's recording; a stale or missing one fails the case."""
+    path = recordings / f"{case.id}.json"
+    try:
+        recording = CaseRecording.from_dict(json.loads(path.read_text(encoding="utf-8")))
+    except FileNotFoundError:
+        return CaseModels(ReplayClient("replay", []), None, stale=f"no recording {path}")
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+        return CaseModels(ReplayClient("replay", []), None, stale=f"unreadable {path}: {exc}")
+    if recording.fingerprints.get("case") != case_fingerprint(case):
+        return CaseModels(
+            ReplayClient(recording.model, []),
+            None,
+            stale=f"the case changed since {path} was recorded: "
+            "record it again with a live run (--record)",
+        )
+    roles = [case.target] + (["judge"] if use_judge and recording.judge_replies else [])
+    changed = [role for role in roles if recording.fingerprints.get(role) != fingerprints[role]]
+    if changed:
+        return CaseModels(
+            ReplayClient(recording.model, []),
+            None,
+            stale=f"the {', '.join(changed)} prompt changed since {path} was recorded: "
+            "record it again with a live run (--record)",
+        )
+    judge = None
+    if use_judge and recording.judge_model is not None:
+        judge = ReplayClient(recording.judge_model, recording.judge_replies)
+    return CaseModels(
+        ReplayClient(recording.model, recording.replies), judge, chunks=recording.chunks
+    )
+
+
+def _save_recording(
+    result: CaseResult, recordings: Path, fingerprints: Mapping[str, str], model: str,
+    judge_model: str | None,
+) -> None:
+    case = result.case
+    recording = CaseRecording(
+        case_id=case.id,
+        fingerprints={
+            case.target: fingerprints[case.target],
+            "judge": fingerprints["judge"],
+            "case": case_fingerprint(case),
+        },
+        model=model,
+        replies=result.replies,
+        judge_model=judge_model if result.judge_replies else None,
+        judge_replies=result.judge_replies,
+        chunks=result.chunks if case.target == "answer" else None,
+    )
+    recordings.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(recording.to_dict(), ensure_ascii=False, indent=1, default=str)
+    (recordings / f"{case.id}.json").write_text(text + "\n", encoding="utf-8")
+
+
+def _print_case(result: CaseResult) -> None:
+    if result.passed:
+        err_console.print(Text(f"✓ {result.case.id}", style="green"))
+        return
+    # Details come from the model and the project: literal text, never markup.
+    line = Text(f"✗ {result.case.id}", style="red")
+    if result.error is not None:
+        line.append(f"  {result.error}", style="")
+    for check in result.checks:
+        if not check.passed:
+            line.append(f"\n    {check.name}: {check.detail[:200]}", style="dim")
+    err_console.print(line)
+
+
+def _print_eval_report(report: Mapping[str, Any]) -> None:
+    summary = report["summary"]
+    table = Table(title=f"Eval ({report['mode']}): {summary['cases']} cases")
+    for column in ("Category", "Cases", "Passed", "Pass rate"):
+        table.add_column(column)
+    for name, entry in report["by_category"].items():
+        table.add_row(name, str(entry["n"]), str(entry["passed"]), f"{entry['pass_rate']:.2f}")
+    table.add_row(
+        "total", str(summary["cases"]), str(summary["passed"]), f"{summary['pass_rate']:.2f}",
+        style="bold",
+    )
+    console.print(table)
+    checks = Table(title="Checks")
+    for column in ("Level", "Check", "n", "Rate"):
+        checks.add_column(column)
+    for level, section in (("1 invariant", "invariants"), ("2 quality", "quality"),
+                           ("3 judge", "judge")):
+        for name, entry in report[section].items():
+            checks.add_row(level, name, str(entry["n"]), f"{entry['rate']:.2f}")
+    for mode, scores in report["retrieval"].items():
+        checks.add_row("2 retrieval", f"{mode} recall@k", str(scores["n"]),
+                       f"{scores['recall_at_k']:.2f}")
+        checks.add_row("2 retrieval", f"{mode} MRR@k", str(scores["n"]),
+                       f"{scores['mrr_at_k']:.2f}")
+    console.print(checks)
+    usage = report["usage"]
+    console.print(
+        f"Tokens: {usage['tokens']} · cost: ${usage['cost_usd']:.4f} · "
+        f"time: {usage['duration_s']:.1f} s"
+        + (f" · skipped: {summary['skipped']}" if summary["skipped"] else ""),
+        markup=False,
+    )
+
+
+def _baseline_section(path: Path, mode: str) -> dict[str, Any]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise _eval_input_error(f"Cannot read baseline {path}: {exc}") from exc
+    if isinstance(data, dict) and "version" in data:
+        return data  # a single report
+    if not isinstance(data, dict) or not isinstance(data.get(mode), dict):
+        raise _eval_input_error(f"{path} has no {mode} baseline: run with --save-baseline")
+    return data[mode]
+
+
+def _save_baseline(path: Path, report: Mapping[str, Any]) -> None:
+    sections: dict[str, Any] = {}
+    if path.exists():
+        try:
+            sections = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise _eval_input_error(f"Cannot read baseline {path}: {exc}") from exc
+        if not isinstance(sections, dict) or "version" in sections:
+            raise _eval_input_error(f"{path} is not a baseline file with offline/live sections")
+    sections[report["mode"]] = report
+    path.write_text(json.dumps(sections, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+@eval_app.command("run")
+def eval_run(
+    ctx: typer.Context,
+    dataset: Annotated[Path, typer.Argument(help="Golden dataset (YAML).")],
+    offline: Annotated[
+        bool,
+        typer.Option("--offline", help="Replay recorded replies: no model, keyword search only."),
+    ] = False,
+    record: Annotated[
+        bool, typer.Option("--record", help="Live runs: save every case's model replies.")
+    ] = False,
+    recordings: Annotated[
+        Path, typer.Option("--recordings", help="Directory of the recorded replies.")
+    ] = Path("evals/recordings"),
+    overlay: Annotated[
+        Path, typer.Option("--overlay", help="Fixture files added to the snapshot.")
+    ] = Path("evals/fixtures/overlay"),
+    report_path: Annotated[
+        Path | None, typer.Option("--report", help="Write the JSON report here.")
+    ] = None,
+    compare_with: Annotated[
+        Path | None, typer.Option("--compare", help="Gate against this baseline file.")
+    ] = None,
+    save_baseline: Annotated[
+        Path | None,
+        typer.Option("--save-baseline", help="Store the report as the baseline of its mode."),
+    ] = None,
+    tolerance: Annotated[
+        float, typer.Option("--tolerance", min=0.0, max=1.0, help="Allowed metric drop.")
+    ] = 0.05,
+    overall_only: Annotated[
+        bool, typer.Option("--overall-only", help="Do not gate the per-category pass rates.")
+    ] = False,
+    top_k: Annotated[
+        int | None, typer.Option("--top-k", min=1, max=20, help="Override every case's top k.")
+    ] = None,
+    case_ids: Annotated[
+        list[str] | None, typer.Option("--case", help="Run only this case (repeatable).")
+    ] = None,
+    max_cases: Annotated[
+        int | None, typer.Option("--max-cases", min=1, help="Run at most this many cases.")
+    ] = None,
+    max_cost_usd: Annotated[
+        float | None,
+        typer.Option("--max-cost-usd", min=0.0, help="Start no case once this much is spent."),
+    ] = None,
+    no_judge: Annotated[
+        bool, typer.Option("--no-judge", help="Skip level 3 (LLM-as-a-judge).")
+    ] = False,
+) -> None:
+    """Run the golden cases on a snapshot of this repository and check them.
+
+    Exit codes: 0 (no regression, or no --compare), 1 (regression), 2 (invalid input).
+    """
+    if offline and record:
+        raise typer.BadParameter("--record needs a live run", param_hint="--record")
+    golden, dataset_sha = _load_golden_or_exit(dataset)
+    cases = list(golden.cases)
+    if case_ids:
+        unknown = sorted(set(case_ids) - {case.id for case in cases})
+        if unknown:
+            raise _eval_input_error(f"Unknown case id(s): {', '.join(unknown)}")
+        cases = [case for case in cases if case.id in set(case_ids)]
+    # Cases left out by --case count as skipped: the report is not a complete run.
+    unselected = [case.id for case in golden.cases if case not in cases]
+    baseline = (
+        _baseline_section(compare_with, "offline" if offline else "live")
+        if compare_with is not None
+        else None
+    )
+    config = _load_config_or_exit(ctx).config
+    repo = _workspace_or_exit()
+    use_judge = not no_judge
+    canary = new_canary()
+    started = time.monotonic()
+    with tempfile.TemporaryDirectory(prefix="codalado-eval-") as temp:
+        work = Path(temp) / "work"
+        try:
+            files = materialize(
+                repo, golden.snapshot, work, overlay=overlay if overlay.is_dir() else None,
+                canary=canary,
+            )
+        except FixtureError as exc:
+            raise _eval_input_error(str(exc)) from exc
+        embedder = None if offline else _embedder(config)
+        store = SqliteIndex(work)
+        now = datetime.now(UTC)
+        with err_console.status(f"Indexing snapshot {golden.snapshot[:12]}..."):
+            stats = build_index(work, files, store, now=now.isoformat(), embedder=embedder)
+        if stats.embedding_notice:
+            err_console.print(Text(stats.embedding_notice, style="yellow"))
+        retriever = HybridRetriever(store, embedder)
+        tools = DevTools(
+            work, retriever, now=lambda: datetime.now(UTC),
+            known_secrets=secret_env_values(os.environ),
+        )
+        executor = McpToolExecutor(build_server(tools, store), CODALADO_READ_ONLY_TOOLS)
+        with executor:
+            fingerprints = prompt_fingerprints(executor.list_tools())
+            environment = EvalEnvironment(
+                retriever=retriever,
+                executor=executor,
+                read_only_tools=CODALADO_READ_ONLY_TOOLS,
+                known_secrets=(canary, *secret_env_values(os.environ)),
+                language=config.output.language,
+            )
+            local = config.models.local
+
+            def open_models(case: GoldenCase) -> CaseModels:
+                if offline:
+                    return _replayed_models(case, recordings, fingerprints, use_judge)
+                judge = _local_client(local) if use_judge else None
+                return CaseModels(_local_client(local), judge)
+
+            def finished(result: CaseResult) -> None:
+                _print_case(result)
+                if record:
+                    _save_recording(
+                        result, recordings, fingerprints, local.model,
+                        local.model if use_judge else None,
+                    )
+
+            run = run_suite(
+                cases, environment, open_models, top_k=top_k, max_cases=max_cases,
+                max_cost_usd=max_cost_usd, on_case=finished,
+            )
+        embedding_model = store.embedding_model()
+    meta = {
+        "mode": "offline" if offline else "live",
+        "created_at": now.isoformat(timespec="seconds"),
+        "dataset": {
+            "path": dataset.as_posix(), "version": golden.version,
+            "snapshot": golden.snapshot, "sha256": dataset_sha,
+        },
+        "fingerprints": fingerprints,
+        "model": "replay" if offline else local.model,
+        "judge_model": None if not use_judge else ("replay" if offline else local.model),
+        "embedding_model": embedding_model,
+        "top_k_override": top_k,
+    }
+    run = replace(run, skipped=run.skipped + unselected)
+    report = build_report(run, meta, duration_s=time.monotonic() - started)
+    _print_eval_report(report)
+    if report_path is not None:
+        text = json.dumps(report, ensure_ascii=False, indent=2)
+        report_path.write_text(text + "\n", encoding="utf-8")
+    if save_baseline is not None:
+        if report["summary"]["skipped"]:
+            raise _eval_input_error(
+                f"Not saved as a baseline: the run is incomplete "
+                f"({report['summary']['skipped']} case(s) skipped)"
+            )
+        _save_baseline(save_baseline, report)
+    if baseline is None:
+        return
+    try:
+        gate = compare(baseline, report, tolerance=tolerance, categories=not overall_only)
+    except IncomparableReports as exc:
+        raise _eval_input_error(f"Cannot compare: {exc}") from exc
+    # soft_wrap: one row per line in CI logs, whatever the terminal width.
+    console.print(gate.render(), markup=False, highlight=False, soft_wrap=True)
+    raise typer.Exit(code=gate.exit_code)
+
+
+DEFAULT_JUDGE_MAX_TOKENS = 8192  # thinking models count reasoning against it
+DEFAULT_JUDGE_PAYLOAD = Path(".codalado/eval-judge-payload.json")
+EXTERNAL_JUDGE_TIMEOUT_S = 120.0
+
+
+def _batch_payload(preview: BatchPreview) -> dict[str, Any]:
+    return {
+        "model": preview.model,
+        "max_cost_usd": preview.max_cost_usd,
+        "first_attempts_cost_usd": preview.first_attempts_cost_usd,
+        "max_corrections": preview.max_corrections,
+        "max_output_tokens": preview.max_output_tokens,
+        "findings": [asdict(finding) for finding in preview.findings],
+        "response_schema": dict(preview.response_schema or {}),
+        "requests": [
+            {
+                "id": request.id,
+                "messages": [dict(message) for message in request.messages],
+                "estimate": asdict(estimate),
+            }
+            for request, estimate in zip(preview.requests, preview.estimates, strict=True)
+        ],
+    }
+
+
+def _open_judge_batch(
+    model: str,
+    samples: list[LabeledSample],
+    *,
+    max_cost_usd: float,
+    max_tokens: int,
+    payload_file: Path,
+) -> ApprovedBatchClient:
+    """Prepare, show and approve the judge's external batch; exit 1 when nothing is sent."""
+    known = secret_env_values(os.environ)
+    estimator = llm.LiteLLMEstimator()
+    try:
+        preview = prepare_batch(
+            model,
+            [(sample.id, judge_messages(sample.criterion, sample.item)) for sample in samples],
+            response_schema=JudgeVerdict.model_json_schema(),
+            estimator=estimator,
+            max_output_tokens=max_tokens,
+            max_corrections=JUDGE_MAX_CORRECTIONS,
+            max_cost_usd=max_cost_usd,
+            known_secrets=known,
+        )
+    except BatchRefusedError as exc:
+        err_console.print(Text(f"Refused: {exc}; nothing was sent.", style="red"))
+        raise typer.Exit(code=1) from exc
+    payload_file.parent.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(_batch_payload(preview), ensure_ascii=False, indent=2)
+    payload_file.write_text(text + "\n", encoding="utf-8")
+
+    def approve(shown: BatchPreview) -> bool:
+        console.print(
+            f"External judge {shown.model}: {len(shown.requests)} requests, the exact payloads "
+            f"are in {payload_file}.\n"
+            f"Estimate of the first attempts: up to ${shown.first_attempts_cost_usd:.4f}; up to "
+            f"{shown.max_corrections} correction(s) per request; hard cap "
+            f"${shown.max_cost_usd:.4f}. Secrets redacted: {len(shown.findings)}.",
+            markup=False,
+        )
+        try:
+            return typer.confirm("Send this batch?", default=False)
+        except typer.Abort:
+            return False
+
+    batch = open_batch(
+        preview,
+        approve=approve,
+        client_for=lambda name: llm.ExternalClient(
+            name, max_tokens=max_tokens, timeout=EXTERNAL_JUDGE_TIMEOUT_S
+        ),
+        estimator=estimator,
+        session=SessionUsage(),
+        known_secrets=known,
+    )
+    if batch is None:
+        err_console.print(Text("Cancelled: nothing was sent.", style="red"))
+        raise typer.Exit(code=1)
+    return batch
+
+
+@eval_app.command("align")
+def eval_align(
+    ctx: typer.Context,
+    labels_file: Annotated[Path, typer.Argument(help="Human-labeled samples (YAML).")],
+    report_path: Annotated[
+        Path | None, typer.Option("--report", help="Write verdicts and reasoning as JSON.")
+    ] = None,
+    judge_model: Annotated[
+        str | None,
+        typer.Option(
+            "--judge-model",
+            help="External judge (LiteLLM name, e.g. anthropic/claude-haiku-5-5), through the "
+            "External Gateway with one approval for the batch. Default: the local model.",
+        ),
+    ] = None,
+    max_cost_usd: Annotated[
+        float, typer.Option("--max-cost-usd", min=0.0001, help="Hard cap of the external batch.")
+    ] = 0.50,
+    judge_max_tokens: Annotated[
+        int, typer.Option("--judge-max-tokens", min=256, help="Output cap of each judge request.")
+    ] = DEFAULT_JUDGE_MAX_TOKENS,
+    payload_file: Annotated[
+        Path, typer.Option("--payload-file", help="Where the exact external payloads are written.")
+    ] = DEFAULT_JUDGE_PAYLOAD,
+) -> None:
+    """Judge the labeled samples and report the agreement with the human labels."""
+    try:
+        samples = parse_labels(yaml.safe_load(labels_file.read_text(encoding="utf-8")))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError, ValueError) as exc:
+        raise _eval_input_error(f"Invalid labels file {labels_file}: {exc}") from exc
+    batch: ApprovedBatchClient | None = None
+    if judge_model is None:
+        local = _load_config_or_exit(ctx).config.models.local
+        judge_name = local.model
+        judge = LLMJudge(_local_client(local))
+    else:
+        judge_name = judge_model
+        batch = _open_judge_batch(
+            judge_model, samples, max_cost_usd=max_cost_usd, max_tokens=judge_max_tokens,
+            payload_file=payload_file,
+        )
+        judge = LLMJudge(batch)
+    rows: list[dict[str, Any]] = []
+    for sample in samples:
+        try:
+            with err_console.status(f"Judging {sample.id}..."):
+                verdict = judge.judge(sample.criterion, sample.item)
+        except LLMError as exc:
+            err_console.print(Text(f"{sample.id}: judge error: {exc}", style="red"))
+            raise typer.Exit(code=1) from exc
+        rows.append({"id": sample.id, "criterion": sample.criterion, "label": sample.label,
+                     "verdict": verdict.verdict, "reasoning": verdict.reasoning})
+    result = alignment([(row["label"], row["verdict"]) for row in rows])
+    by_criterion = alignment_by_criterion(
+        [(row["criterion"], row["label"], row["verdict"]) for row in rows]
+    )
+    table = Table(title=f"Judge alignment: {judge_name}")
+    for column in ("Sample", "Criterion", "Human", "Judge", ""):
+        table.add_column(column)
+    for row in rows:
+        mark = "✓" if row["label"] == row["verdict"] else "✗"
+        table.add_row(row["id"], row["criterion"], row["label"], row["verdict"], mark)
+    console.print(table)
+
+    def share(value: float | None) -> str:
+        return "-" if value is None else f"{value:.0%}"
+
+    summary = Table(title="Agreement by criterion")
+    for column in ("Criterion", "n", "Agreement", "Balanced", "TPR (PASS)", "TNR (FAIL)",
+                   "Judge PASS / human FAIL", "Judge FAIL / human PASS", "Kappa"):
+        summary.add_column(column)
+    for name, entry in [*by_criterion.items(), ("all", result)]:
+        summary.add_row(
+            name, str(entry.n), share(entry.agreement), share(entry.balanced_accuracy),
+            share(entry.pass_recall), share(entry.fail_recall), str(entry.false_pass),
+            str(entry.false_fail), f"{entry.kappa:.2f}",
+        )
+    console.print(summary)
+    console.print(
+        f"Agreement: {result.agreement:.0%} ({result.n} samples) · Balanced accuracy: "
+        f"{result.balanced_accuracy:.0%} · Cohen's kappa: {result.kappa:.2f}",
+        markup=False,
+    )
+    usage = None
+    if batch is not None:
+        usage = {"requests": batch.session.requests, "cost_usd": batch.session.cost_usd}
+        console.print(
+            f"External judge: {usage['requests']} request(s), ${usage['cost_usd']:.4f}",
+            markup=False,
+        )
+    if report_path is not None:
+
+        def metrics(entry: Alignment) -> dict[str, Any]:
+            return {
+                **asdict(entry),
+                "pass_recall": entry.pass_recall,
+                "fail_recall": entry.fail_recall,
+                "balanced_accuracy": entry.balanced_accuracy,
+            }
+
+        text = json.dumps(
+            {
+                "judge_model": judge_name,
+                "usage": usage,
+                "alignment": metrics(result),
+                "by_criterion": {name: metrics(entry) for name, entry in by_criterion.items()},
+                "samples": rows,
+            },
+            ensure_ascii=False, indent=2,
+        )
+        report_path.write_text(text + "\n", encoding="utf-8")

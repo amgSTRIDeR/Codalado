@@ -1,0 +1,120 @@
+{
+ "version": 1,
+ "case_id": "rag-filter-tokenize",
+ "fingerprints": {
+  "answer": "02a69df7b396d3b7",
+  "judge": "803ea9b03efe3c04",
+  "case": "82d9f729403da9eb"
+ },
+ "model": "qwen3:8b",
+ "replies": [
+  {
+   "content": "{\n  \"answer\": \"CamelCase identifiers are split into words by using the regular expression _CAMEL_PART, which identifies parts of the identifier. For example, 'parseHTTPResponse' is split into 'parse', 'HTTP', and 'Response'.\",\n  \"insufficient_evidence\": false,\n  \"citations\": [\n    {\n      \"chunk_id\": \"8a8b17fa6d24f1cb\",\n      \"quote\": \"parts = [part.lower() for segment in word.split(\\\"_\\\") for part in (_CAMEL_PART.findall(segment) if segment.isascii() else [segment])]\"\n    },\n    {\n      \"chunk_id\": \"602d2c593a99c110\",\n      \"quote\": \"# ASCII identifier parts: \\\"parseHTTPResponse\\\" -> parse, HTTP, Response; \\\"v2\\\" stays whole.\"\n    }\n  ]\n}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 1489,
+    "output_tokens": 193,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  },
+  {
+   "content": "{\n  \"answer\": \"CamelCase identifiers are split into words using the regular expression _CAMEL_PART. For example, 'parseHTTPResponse' is split into 'parse', 'HTTP', and 'Response'.\",\n  \"insufficient_evidence\": false,\n  \"citations\": [\n    {\n      \"chunk_id\": \"8a8b17fa6d24f1cb\",\n      \"quote\": \"parts = [part.lower() for segment in word.split(\\\"_\\\") for part in (_CAMEL_PART.findall(segment) if segment.isascii() else [segment])]\"\n    },\n    {\n      \"chunk_id\": \"602d2c593a99c110\",\n      \"quote\": \"# ASCII identifier parts: \\\"parseHTTPResponse\\\" -> parse, HTTP, Response; \\\"v2\\\" stays whole.\"\n    }\n  ]\n}",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 1745,
+    "output_tokens": 185,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  }
+ ],
+ "judge_model": null,
+ "judge_replies": [],
+ "chunks": [
+  {
+   "chunk_id": "8a8b17fa6d24f1cb",
+   "doc_id": "src/codalado/bm25.py",
+   "content": "def tokenize(text: str) -> list[str]:\n    \"\"\"Lower-cased words; an identifier is followed by its ``_``/CamelCase parts.\"\"\"\n    tokens: list[str] = []\n    for word in _WORD.findall(text):\n        whole = word.lower()\n        parts = [\n            part.lower()\n            for segment in word.split(\"_\")\n            for part in (_CAMEL_PART.findall(segment) if segment.isascii() else [segment])\n        ]\n        for token in [whole, *(part for part in parts if part != whole)]:\n            if len(token) >= MIN_TOKEN_LEN:\n                tokens.append(token)\n    return tokens",
+   "score": 0.03278688524590164,
+   "metadata": {
+    "path": "src/codalado/bm25.py",
+    "start_line": 16,
+    "end_line": 29,
+    "kind": "function",
+    "symbol": "tokenize",
+    "language": "python",
+    "source": "code",
+    "header": "[File: src/codalado/bm25.py | Symbol: tokenize | Language: python]"
+   }
+  },
+  {
+   "chunk_id": "e38a8c8c465b73d7",
+   "doc_id": "src/codalado/prompt_processor.py",
+   "content": "def protected_fragments(text: str, *, identifiers: bool = True) -> list[str]:\n    \"\"\"Fragments a rewrite of ``text`` must keep verbatim.\n\n    Fenced code blocks, then inline code spans, then (with ``identifiers``)\n    identifier-like tokens of the remaining prose: ``snake_case``, ``CamelCase``,\n    dotted names, paths and numbers.\n    \"\"\"\n    fragments = [match.group(0) for match in _FENCED_BLOCK.finditer(text)]\n    prose = _FENCED_BLOCK.sub(\" \", text)\n    fragments += _INLINE_CODE.findall(prose)\n    if identifiers:\n        prose = _INLINE_CODE.sub(\" \", prose)\n        for token in _TOKEN.findall(prose):\n            token = token.rstrip(_TRAILING_PUNCTUATION)\n            if token and _is_identifier_like(token):\n                fragments.append(token)\n    return fragments",
+   "score": 0.03200204813108039,
+   "metadata": {
+    "path": "src/codalado/prompt_processor.py",
+    "start_line": 64,
+    "end_line": 80,
+    "kind": "function",
+    "symbol": "protected_fragments",
+    "language": "python",
+    "source": "code",
+    "header": "[File: src/codalado/prompt_processor.py | Symbol: protected_fragments | Language: python]"
+   }
+  },
+  {
+   "chunk_id": "938235d2782839fa",
+   "doc_id": "src/codalado/code_skills.py",
+   "content": "class SearchCodeArgs(_Args):\n    query: str = Field(\n        min_length=1, max_length=200, description=\"Identifiers or words to look for.\"\n    )\n    k: int = Field(default=5, ge=1, le=MAX_SEARCH_RESULTS, description=\"Number of results.\")",
+   "score": 0.031009615384615385,
+   "metadata": {
+    "path": "src/codalado/code_skills.py",
+    "start_line": 55,
+    "end_line": 59,
+    "kind": "class",
+    "symbol": "SearchCodeArgs",
+    "language": "python",
+    "source": "code",
+    "header": "[File: src/codalado/code_skills.py | Symbol: SearchCodeArgs | Language: python]"
+   }
+  },
+  {
+   "chunk_id": "602d2c593a99c110",
+   "doc_id": "src/codalado/bm25.py",
+   "content": "\"\"\"Tokenizer for the lexical code search.\n\nRanking is SQLite FTS5 ``bm25()`` (ADR 0002); this module decides what a word is,\nfor indexed text and for queries alike. Domain layer, pure Python.\nSee docs/specs/04-code-index.md, \"Lexical search\".\n\"\"\"\n\nimport re\n\n_WORD = re.compile(r\"\\w+\")\n# ASCII identifier parts: \"parseHTTPResponse\" -> parse, HTTP, Response; \"v2\" stays whole.\n_CAMEL_PART = re.compile(r\"[A-Z]+(?=[A-Z][a-z0-9])|[A-Z]?[a-z0-9]+|[A-Z]+\")\nMIN_TOKEN_LEN = 2",
+   "score": 0.03021353930031804,
+   "metadata": {
+    "path": "src/codalado/bm25.py",
+    "start_line": 1,
+    "end_line": 13,
+    "kind": "module",
+    "symbol": null,
+    "language": "python",
+    "source": "code",
+    "header": "[File: src/codalado/bm25.py | Language: python]"
+   }
+  },
+  {
+   "chunk_id": "225902b6db5b3dce",
+   "doc_id": "src/codalado/cli.py",
+   "content": "@app.command()\ndef search(\n    ctx: typer.Context,\n    query: Annotated[str, typer.Argument(help=\"What to look for, in words or identifiers.\")],\n    lexical: Annotated[\n        bool, typer.Option(\"--lexical\", help=\"Keyword search only (BM25), no model.\")\n    ] = False,\n    k: Annotated[int, typer.Option(\"-k\", min=1, max=50, help=\"Number of results.\")] = 5,\n) -> None:\n    \"\"\"Search the local code index: keywords and meaning (local embedding model), fused.\"\"\"\n    embedder = None\n    if not lexical:\n        embedder = _embedder(_load_config_or_exit(ctx).config)\n        if embedder is None:\n            err_console.print(\n                \"Semantic search is disabled in the config (models.embedding: null); \"\n                \"using keyword search only.\",\n                markup=False,\n            )\n    workspace = _workspace_or_exit()\n    try:\n        outcome = HybridRetriever(SqliteIndex(workspace), embedder).search_with_mode(\n            SearchQuery(query, top_k=k)\n        )\n    except (RetrievalError, ValueError) as exc:\n        err_console.print(f\"[red]Error:[/red] {escape(str(exc))}\")\n        raise typer.Exit(code=1) from exc\n    if outcome.notice is not None:\n        err_console.print(Text(outcome.notice, style=\"yellow\"))\n    hits = outcome.chunks\n    if not hits:\n        console.print(\"No matches.\", markup=False)\n        return\n    for hit in hits:\n        meta = hit.metadata\n        # Paths, symbols and code come from the project: untrusted, never markup.\n        line = Text(f\"{meta.path}:{meta.start_line}-{meta.end_line}\", style=\"bold\")\n        line.append(f\"  {meta.symbol or meta.kind}  ({hit.score:.4f})\")\n        console.print(line)\n        first = next((text for text in hit.content.splitlines() if text.strip()), \"\")\n        console.print(Text(f\"    {first.strip()}\"), overflow=\"ellipsis\", no_wrap=True)",
+   "score": 0.029857397504456328,
+   "metadata": {
+    "path": "src/codalado/cli.py",
+    "start_line": 751,
+    "end_line": 791,
+    "kind": "function",
+    "symbol": "search",
+    "language": "python",
+    "source": "code",
+    "header": "[File: src/codalado/cli.py | Symbol: search | Language: python]"
+   }
+  }
+ ]
+}

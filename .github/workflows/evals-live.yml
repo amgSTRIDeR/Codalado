@@ -1,0 +1,112 @@
+name: Evals (live)
+
+# The live eval gate (docs/specs/08-evals.md, "CI"): the golden dataset against the real
+# local models on a CPU runner, compared with the `live` baseline. Manual, or when the
+# `run-evals` label is added to a pull request from this repository. No secrets are used.
+
+on:
+  workflow_dispatch:
+    inputs:
+      max_cases:
+        description: "Run at most this many cases (empty: all; a partial run is not compared)"
+        required: false
+        default: ""
+      max_cost_usd:
+        description: "Stop before external spend exceeds this (local models cost $0)"
+        required: false
+        default: "0.50"
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: evals-live-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  live:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.label.name == 'run-evals' &&
+       github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      OLLAMA_VERSION: v0.40.25
+      OLLAMA_SHA256: 48dae470e2cf4a5d42d36dcf8a9364facef4bd277bf2a7a5e7518a9991d4ef99
+      # Inputs reach the scripts as environment variables, never as interpolated code.
+      MAX_CASES: ${{ inputs.max_cases }}
+      MAX_COST_USD: ${{ inputs.max_cost_usd || '0.50' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The eval workspace is the golden dataset's snapshot commit.
+          fetch-depth: 0
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+
+      - name: Install Python
+        run: uv python install 3.15
+
+      - name: Install dependencies
+        run: uv sync --locked --group dev
+
+      - name: Install Ollama (pinned release, checksum verified)
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/ollama.tar.zst" \
+            "https://github.com/ollama/ollama/releases/download/$OLLAMA_VERSION/ollama-linux-amd64.tar.zst"
+          echo "$OLLAMA_SHA256  $RUNNER_TEMP/ollama.tar.zst" | sha256sum --check --strict -
+          sudo tar --zstd -xf "$RUNNER_TEMP/ollama.tar.zst" -C /usr/local
+          rm "$RUNNER_TEMP/ollama.tar.zst"
+
+      - name: Start Ollama and pull the models
+        run: |
+          mkdir -p "$RUNNER_TEMP/eval"
+          nohup ollama serve > "$RUNNER_TEMP/eval/ollama.log" 2>&1 &
+          for _ in $(seq 30); do
+            curl -fsS http://localhost:11434/api/version && break
+            sleep 1
+          done
+          ollama pull qwen3:8b
+          ollama pull bge-m3
+          # Model tags are not pinned: the digests in the log say what was run.
+          ollama list
+
+      - name: Write the CI config
+        # Built-in defaults, with timeouts for CPU inference. No keys, no external models.
+        run: |
+          cat > "$RUNNER_TEMP/codalado.yaml" <<'EOF'
+          models:
+            local:
+              model: qwen3:8b
+              timeout_s: 900
+            embedding:
+              model: bge-m3
+              timeout_s: 600
+          EOF
+
+      - name: Run the live evals
+        run: |
+          # Without pipefail, tee would hide the gate's exit code.
+          set -o pipefail
+          args=(--report "$RUNNER_TEMP/eval/eval-report.json" --max-cost-usd "$MAX_COST_USD")
+          if [ -n "$MAX_CASES" ]; then
+            args+=(--max-cases "$MAX_CASES")
+          else
+            # Live runs vary: gate the overall pass rate and metrics, not each category.
+            args+=(--compare evals/baseline.json --overall-only)
+          fi
+          uv run --no-sync codalado --config "$RUNNER_TEMP/codalado.yaml" \
+            eval run evals/datasets/golden.yaml "${args[@]}" 2>&1 | tee "$RUNNER_TEMP/eval/eval.log"
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: eval-report-${{ github.run_id }}
+          path: ${{ runner.temp }}/eval
+          retention-days: 14
+          if-no-files-found: warn

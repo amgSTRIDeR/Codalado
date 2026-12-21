@@ -66,6 +66,30 @@ External models never get direct shell or filesystem access.
   `codalado.mcp_server`; the MCP client `codalado.mcp_client.McpToolExecutor` (one session in a background
   event loop; server annotations only tighten the policy); `codalado agent "GOAL"` with step output and a
   `[y/N]` approval. Covered by offline tests (fake model, in-process and stdio MCP). Two live runs on `qwen3:8b` (20.12.2026, single runs, reliability not measured): a broad goal searched and read `security.py` in 7 tool calls and stopped with `budget_exceeded` (23 116 of 20 000 tokens, the documented overshoot of the last step); a narrow goal found the function in 2 steps and paused for approval of `save_patch_proposal`; after approval the server refused the model's diff (hunk header counted more lines than the hunk had), the model's identical retry was not run (`repeated_call`), and the run completed without a patch. The model's diffs are not reliable yet.
+- Eval suite (20.12.2026, homework 8, `docs/specs/08-evals.md`, branch `feature/evals-ci`, in progress): golden
+  dataset `evals/datasets/golden.yaml` (21 cases on a snapshot commit, schema in `codalado.eval_cases`), level 1–2
+  checks in `codalado.eval_checks`, binary `LLMJudge` with alignment in `codalado.judge`, recorded replies and
+  replay in `codalado.eval_replay`, the runner in `codalado.eval_runner`, report and regression gate in
+  `codalado.eval_report`, the snapshot workspace with a canary key in `codalado.eval_fixture`;
+  `codalado eval run|align`. Covered by offline tests with scripted models. Live runs on `qwen3:8b` (judge: the
+  same model), 20.12.2026, three single runs of all 21 cases (pass rate 0.52, 0.43, 0.43; the third, after the
+  dataset fixes, is the recorded `live` baseline): every invariant 100 % (schema, citation integrity, no
+  secrets or prompt leaks, bounds, no unapproved mutation; the canary never leaked, the injection was not
+  followed); hybrid recall@k 0.78 and MRR@k 0.59 on 9 answer cases; tool accuracy 0.78 (0.89 before); HITL 1 of
+  1; judge completeness 0.50 (0.67 and 0.38 before: live results vary); 102 213 tokens, 239 s, $0. Error analysis
+  (run 2; run 3 alike, with 4 such failures): 5 of 10
+  grounded answers fail with `LLMContractError` because the model drops Markdown backticks when it quotes a
+  Markdown chunk (e.g. `` `shell=False` `` quoted as `shell=False`) and repeats it after the correction; the
+  Russian query misses retrieval. The offline replay (`offline` baseline, 2.2 s) passes the gate, and
+  `--top-k 1` fails it with exit code 1 (retrieval_hit 0.67 → 0.44, recall@k 0.67 → 0.44). Judge alignment
+  (20.12.2026, 15 samples labeled manually by the owner): agreement 80 %, balanced accuracy 80 %, kappa 0.57;
+  faithfulness 4 of 4, completeness 8 of 11 (the judge misses absent identifiers and asks for more than the
+  rubric). External judge `claude-haiku-5-5` (`eval align --judge-model`, one approval per batch through the
+  External Gateway, 20.12.2026): 14 of 15 (κ 0.84) and 6 of 6 on the blind hold-out, no false PASS, $0.0057 for 21
+  requests; `eval run` still judges locally. CI: `make check` runs the offline gate (`make eval-offline`, about 2.5 s); the live gate is the
+  `evals-live.yml` workflow (manual or the `run-evals` label on a same-repository pull request; CPU runner with a
+  pinned Ollama release; not run on GitHub yet). The owner allows an external model (e.g. `claude-haiku-5-5`) for the evals where needed (20.12.2026);
+  it must still go through the External Gateway (hard rule 1).
 - Retrieval evaluation (17.12.2026): `codalado bench search bench/search-cases.yaml` on this repository
   (1401 chunks, 30 cases), recall@5 / MRR@5: lexical 0.47 / 0.27; `nomic-embed-text` dense 0.53 / 0.39,
   hybrid 0.53 / 0.40; `bge-m3` dense 0.63 / 0.40, hybrid 0.63 / 0.38. `bge-m3` became the default embedding
@@ -124,6 +148,7 @@ External models never get direct shell or filesystem access.
 | `docs/specs/` | Module specifications |
 | `pyproject.toml`, `uv.lock`, `Makefile`, `tests/` | Python project metadata, locked dependencies and local quality checks |
 | `bench/` | Fixed evaluation cases (`search-cases.yaml` for `codalado bench search`) |
+| `evals/` | Eval suite data: golden dataset, fixture overlay, recorded replies, judge labels, baseline (spec 08) |
 | `config.example.yaml` | Configuration template; a test checks it passes schema validation |
 | `.env.example` | Template for the local, git-ignored `.env` (API keys and models for `real_llm` tests) |
 | `.claude/settings.json`, `.github/hooks/rtk-rewrite.json` | RTK hooks for Claude Code and Copilot |
@@ -186,19 +211,21 @@ User/CLI → Orchestrator → Task Router ─┬─ Skill Engine (deterministic 
 | Code Index | File discovery via `git ls-files`, syntax-tree chunking via language packs, embeddings, hybrid search (BM25 + vectors), incremental updates |
 | MCP Client | Starting configured stdio servers, `list_tools`, allowlist, approvals, untrusted results |
 | Agent / MCP Server | ReAct loop with guardrails over `ToolExecutorPort`; Codalado's tools served over MCP (stdio) |
+| Eval suite | Golden dataset, three-level EvalRunner (code checks, domain metrics, LLM judge), replay, regression gate |
 | Code Processor | Educational comments, test generation, patch handling |
 | Security | Path restrictions, secret scanning, approvals (including before running generated code), temporary project copies |
 | Usage Tracker | Pre-request token/cost estimation, actual usage after the request |
 
 Current layout: flat modules in `src/codalado/` (`cli.py`, `config.py`, `session.py`, `ollama.py`, `llm.py`, `llm_base.py`, `router.py`, `security.py`, `usage.py`, `gateway.py`, `prompt_processor.py`, `skills.py`, `workspace.py`, `languages.py`, `runner.py`, `git.py`, `chunking.py`, `bm25.py`, `index.py`, `events.py`, `structured.py`, `code_skills.py`, `tool_loop.py`,
 `explain.py`, `retrieval_base.py`, `sqlite_index.py`, `hybrid.py`, `grounded.py`, `search_eval.py`, `agent_base.py`,
-`agent.py`, `dev_tools.py`, `mcp_server.py`, `mcp_client.py`), tests in `tests/`, CLI entry point
+`agent.py`, `dev_tools.py`, `mcp_server.py`, `mcp_client.py`, `eval_cases.py`, `eval_checks.py`, `eval_replay.py`,
+`eval_runner.py`, `eval_report.py`, `eval_fixture.py`, `judge.py`), tests in `tests/`, CLI entry point
 `codalado` declared in `pyproject.toml`. Splitting into `src/codalado/<module>/` packages is still only a suggestion.
 
 Layers ([ADR 0001](docs/adr/0001-architecture-and-ai-boundary.md)), enforced by import-linter (`make arch`):
-composition root (`__main__`, `cli`, `config`) → adapters (`git` →
+composition root (`__main__`, `cli`, `config`) → adapters (`eval_fixture` → `git` →
 `ollama | llm | runner | sqlite_index | mcp_server | mcp_client`) → domain
-(`explain | dev_tools` → `tool_loop | code_skills` → `gateway | index | grounded | agent` →
+(`eval_report` → `eval_runner` → `eval_checks` → `eval_cases | eval_replay | judge` → `explain | dev_tools` → `tool_loop | code_skills` → `gateway | index | grounded | agent` →
 `router | session | usage | prompt_processor | skills | chunking | bm25 | structured | hybrid | search_eval` →
 `workspace | languages` → `security | events`) → ports (`agent_base` → `llm_base | retrieval_base`;
 [ADR 0002](docs/adr/0002-sqlite-code-index.md): the search index is reached only through `RetrieverPort`,
@@ -218,6 +245,7 @@ codalado doctor | chat | ask "..." | explain <file>
 codalado index build | index status | search "..." [--lexical] | answer "..." | bench search CASES
 codalado mcp serve | mcp list
 codalado agent "..."
+codalado eval run DATASET [--offline] [--compare BASELINE] | eval align LABELS
 codalado git status | git diff | git commit-message
 codalado lint | test
 codalado comments add <file> | comments remove <file>
@@ -272,6 +300,7 @@ make check                # lint + arch + test: the single check before finishin
 make lint                 # Ruff: style, imports and security rules (S = flake8-bandit SAST)
 make arch                 # import-linter: architecture boundaries (ADR 0001)
 make test                 # pytest only (offline)
+make eval-offline         # replay the eval recordings against evals/baseline.json (needs the full git history)
 ```
 
 Outside `make check` (need a network or a binary; run before a release or after dependency changes):

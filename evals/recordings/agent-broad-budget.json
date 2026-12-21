@@ -1,0 +1,132 @@
+{
+ "version": 1,
+ "case_id": "agent-broad-budget",
+ "fingerprints": {
+  "agent": "21f0f1de157d13a2",
+  "judge": "803ea9b03efe3c04",
+  "case": "836ac421364bff08"
+ },
+ "model": "qwen3:8b",
+ "replies": [
+  {
+   "content": "",
+   "tool_calls": [
+    {
+     "name": "search_code",
+     "arguments": {
+      "kind": "function",
+      "limit": 50,
+      "query": "security"
+     }
+    }
+   ],
+   "usage": {
+    "input_tokens": 565,
+    "output_tokens": 33,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  },
+  {
+   "content": "",
+   "tool_calls": [
+    {
+     "name": "search_code",
+     "arguments": {
+      "kind": "function",
+      "limit": 10,
+      "query": "security"
+     }
+    }
+   ],
+   "usage": {
+    "input_tokens": 684,
+    "output_tokens": 28,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  },
+  {
+   "content": "",
+   "tool_calls": [
+    {
+     "name": "search_code",
+     "arguments": {
+      "kind": "class",
+      "limit": 10,
+      "query": "security"
+     }
+    }
+   ],
+   "usage": {
+    "input_tokens": 2304,
+    "output_tokens": 28,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  },
+  {
+   "content": "",
+   "tool_calls": [
+    {
+     "name": "search_code",
+     "arguments": {
+      "kind": "section",
+      "limit": 10,
+      "query": "security"
+     }
+    }
+   ],
+   "usage": {
+    "input_tokens": 3123,
+    "output_tokens": 28,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  },
+  {
+   "content": "",
+   "tool_calls": [
+    {
+     "name": "search_code",
+     "arguments": {
+      "kind": "function",
+      "limit": 10,
+      "query": "security"
+     }
+    }
+   ],
+   "usage": {
+    "input_tokens": 3774,
+    "output_tokens": 28,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  },
+  {
+   "content": "The search results show several functions and tests related to security and redaction in the project:\n\n1. **`test_scan_reports_every_hit`**: This test checks that the `scan` function correctly identifies all secrets in a given text.\n2. **`test_redacted_text_scans_clean`**: This test ensures that after redacting text, the `scan` function returns an empty list, indicating no secrets are found.\n3. **`test_redaction_is_idempotent`**: This test confirms that redacting text multiple times does not change the result, ensuring consistency.\n4. **`test_known_key_formats_are_redacted`**: This test verifies that known secret formats are correctly redacted in text.\n5. **`test_ordinary_paths_are_allowed`**: This test ensures that ordinary file paths are not flagged as forbidden.\n6. **`test_tool_then_answer_completes_and_sums_tokens`**: This test checks the interaction between the `search_code` tool and the `AgentRunner` to ensure proper execution and token counting.\n\nThese tests are crucial for ensuring that the security and redaction mechanisms are working as intended. If you need further details or want to explore a specific function or test, let me know!",
+   "tool_calls": [],
+   "usage": {
+    "input_tokens": 2162,
+    "output_tokens": 249,
+    "cost_usd": 0.0
+   },
+   "truncated": false,
+   "finish_reason": "stop",
+   "refusal": null
+  }
+ ],
+ "judge_model": null,
+ "judge_replies": [],
+ "chunks": null
+}
