@@ -123,6 +123,13 @@ Each step sends the whole conversation and the executor's tools to the model:
 - Argument validation uses the strict domain models (the SDK's generated models ignore unknown
   fields); input schemas carry `additionalProperties: false` and the limits. Tool problems are
   `isError` results with text `<error code>: <message>`.
+- **SDK coupling:** `_strict_tool` relies on SDK internals, not public API: it subclasses
+  `ArgModelBase`, replaces the tool's `fn_metadata` with `FuncMetadata(arg_model=...)` and its
+  `parameters` with the domain model's schema (`mcp.server.mcpserver.utilities.func_metadata`). An
+  SDK upgrade may break this loudly (import or startup error) or silently (the SDK stops using the
+  replaced model and unknown fields pass again). After every `mcp` upgrade, read the changelog for
+  `func_metadata` and `Tool` and run `tests/test_mcp_server.py`: the negative cases (unknown field,
+  wrong type, unsafe path) must still be rejected.
 - Resource `index://stats` (JSON): `built`, `files`, `chunks`, `embedding_model`, `built_at`; without
   an index `{"built": false, "hint": "... run `codalado index build` ..."}`.
 - **stdout is the JSON-RPC channel:** the SDK is told not to configure logging, the module never
