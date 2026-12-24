@@ -242,3 +242,56 @@ def test_example_config_documents_the_embedding_model() -> None:
     assert config.models.embedding is not None
     assert config.models.embedding.model == "bge-m3"
     assert config.models.embedding.document_prefix == ""
+
+
+def test_production_settings_have_safe_defaults() -> None:
+    config = load_config().config
+
+    assert config.models.local.fallback_model is None
+    assert config.models.local.temperature is None  # the exact cache stays off
+    assert config.telemetry.enabled is True
+    assert config.telemetry.trace_content is False  # metadata only
+    assert config.resilience.failure_threshold == 3
+    assert config.resilience.cooldown_s == 30
+    assert config.budget.max_input_tokens == 32_000
+    assert config.budget.max_output_tokens == 16_384
+    assert config.budget.max_run_tokens == 200_000
+
+
+def test_fallback_model_temperature_and_tracing_are_configurable(tmp_path) -> None:
+    (tmp_path / "config.yaml").write_text(
+        "models:\n  local:\n    fallback_model: qwen3:4b\n    temperature: 0\n"
+        "telemetry:\n  trace_content: true\n"
+        "resilience:\n  failure_threshold: 2\n  cooldown_s: 5\n"
+    )
+
+    config = load_config().config
+
+    assert config.models.local.fallback_model == "qwen3:4b"
+    assert config.models.local.temperature == 0
+    assert config.telemetry.trace_content is True
+    assert config.resilience.failure_threshold == 2
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "models:\n  local:\n    temperature: -0.1\n",
+        "models:\n  local:\n    temperature: 2.5\n",
+        "models:\n  local:\n    fallback_model: qwen3:8b\n",  # same as the primary
+        "resilience:\n  failure_threshold: 0\n",
+        "budget:\n  max_input_tokens: 0\n",
+    ],
+)
+def test_invalid_production_settings_are_rejected(tmp_path, text: str) -> None:
+    (tmp_path / "config.yaml").write_text(text)
+
+    with pytest.raises(ConfigError):
+        load_config()
+
+
+def test_example_config_documents_the_production_sections() -> None:
+    config = load_config(REPO_ROOT / "config.example.yaml").config
+
+    assert config.telemetry.trace_content is False
+    assert config.resilience.failure_threshold >= 1

@@ -408,6 +408,26 @@ def test_secrets_in_prompt_and_attachments_are_redacted_and_listed() -> None:
     assert f"KEY = '{REDACTED}'" in _all_text(preview)
 
 
+def test_pii_in_prompt_and_attachments_is_masked_before_an_external_request() -> None:
+    h = Harness(Choice.SEND)
+
+    h.send(
+        "Mail alice@example.com about the bug",
+        attachments=[Attachment("src/contacts.py", "PHONE = '+7 912 345-67-89'")],
+    )
+
+    (preview,) = h.approve.previews
+    assert preview.findings == (
+        SecretFinding(source="prompt", kind="email"),
+        SecretFinding(source="src/contacts.py", kind="phone"),
+    )
+    for text in (_all_text(preview), str(h.sent)):
+        assert "alice@example.com" not in text
+        assert "345-67-89" not in text
+    assert "Mail [REDACTED_EMAIL] about the bug" in _all_text(preview)
+    assert "PHONE = '[REDACTED_PHONE]'" in _all_text(preview)
+
+
 def test_secret_in_an_attachment_path_is_redacted() -> None:
     h = Harness(Choice.SEND)
 
