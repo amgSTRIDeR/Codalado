@@ -309,6 +309,8 @@ baseline; `--offline --top-k 1` fails it with exit code 1 (`quality.retrieval_hi
 - The offline gate checks code paths, not prompt quality; it only notices that a prompt
   changed.
 - In `eval run` the local judge judges its own model; the external judge runs only in
-  `eval align`.
+  `eval align` (planned for v0.2: `PROJECT_PLAN.md` §8, "Внешний судья в `codalado eval run`").
+- `compare` does not check `judge_model`: comparing runs judged by different models would
+  gate `judge.*` metrics that are not comparable.
 - The canary covers secrets planted in the snapshot; real keys are covered by
   `secret_env_values` of the environment the eval runs in.
