@@ -60,6 +60,16 @@ class LocalModelConfig(_Strict):
     timeout_s: PositiveFloat = DEFAULT_CHAT_TIMEOUT_S
     # Sent as Ollama's num_predict; without it a looping model generates until the timeout.
     max_output_tokens: PositiveInt = DEFAULT_LOCAL_MAX_OUTPUT_TOKENS
+    # A second local model used when the primary fails or its circuit breaker is open.
+    fallback_model: ModelName | None = None
+    # Sent only when set; 0 makes requests deterministic and turns on the exact cache.
+    temperature: Annotated[float, Field(ge=0, le=2)] | None = None
+
+    @model_validator(mode="after")
+    def _fallback_differs(self) -> Self:
+        if self.fallback_model is not None and self.fallback_model == self.model:
+            raise ValueError("fallback_model must differ from model")
+        return self
 
 
 class EmbeddingConfig(_Strict):
@@ -98,7 +108,7 @@ class ExternalModelsConfig(_Strict):
 
 
 class BudgetConfig(_Strict):
-    """Spending limits for external requests, checked against the cost estimate.
+    """Spending limits, checked against the estimate before a request is sent.
 
     Approval of each external request is not configurable: it is always on.
     """
@@ -106,6 +116,12 @@ class BudgetConfig(_Strict):
     # Room for the advanced tier's upper bound at the default max_output_tokens.
     max_request_cost_usd: PositiveFloat = 0.25
     max_session_cost_usd: PositiveFloat = 1.00
+    # Hard caps of every model request, local ones included (homework 9), checked
+    # before sending: estimated input tokens, the client's output limit, and the
+    # tokens of one run (a chat session, an agent run).
+    max_input_tokens: PositiveInt = 32_000
+    max_output_tokens: PositiveInt = 16_384
+    max_run_tokens: PositiveInt = 200_000
 
     @model_validator(mode="after")
     def _request_within_session(self) -> Self:
@@ -119,6 +135,22 @@ class OutputConfig(_Strict):
     language: Literal["ru", "en"] = "ru"
 
 
+class TelemetryConfig(_Strict):
+    """Local tracing (``.codalado/traces/``): spans, tokens, latency and cost."""
+
+    enabled: bool = True
+    # Off: traces hold metadata only. On: prompts and answers too, after PII masking.
+    # The variable CODALADO_TRACE_CONTENT=1 turns it on for one run.
+    trace_content: bool = False
+
+
+class ResilienceConfig(_Strict):
+    """Circuit breaker of each local model (CLOSED → OPEN → HALF_OPEN)."""
+
+    failure_threshold: PositiveInt = 3
+    cooldown_s: PositiveFloat = 30.0
+
+
 class ModelsConfig(_Strict):
     local: LocalModelConfig = LocalModelConfig()
     # None: semantic search is off, the code index is lexical only.
@@ -130,6 +162,8 @@ class Config(_Strict):
     models: ModelsConfig = ModelsConfig()
     budget: BudgetConfig = BudgetConfig()
     output: OutputConfig = OutputConfig()
+    telemetry: TelemetryConfig = TelemetryConfig()
+    resilience: ResilienceConfig = ResilienceConfig()
 
 
 class ConfigError(Exception):

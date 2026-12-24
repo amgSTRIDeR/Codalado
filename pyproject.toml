@@ -72,7 +72,10 @@ layers = [
     # Git queries run through the process adapter below.
     "git",
     # The SQLite index adapter uses the domain indexer's safe index directory.
-    "ollama | llm | runner | sqlite_index | mcp_server | mcp_client",
+    "ollama | llm | runner | sqlite_index | mcp_server | mcp_client | trace_export",
+    # Production middleware (homework 9, docs/specs/09-production-guardrails.md): decorators
+    # around the ports, assembled only by the composition root; the domain never sees them.
+    "telemetry | resilience | llm_cache | budget",
     # Eval suite (homework 8, docs/specs/08-evals.md): report and gate, runner, checks,
     # then the dataset, the recorded replies and the judge.
     "eval_report",
@@ -83,7 +86,8 @@ layers = [
     "tool_loop | code_skills",
     "gateway | index | grounded | agent",
     "router | session | usage | prompt_processor | skills | chunking | bm25 | structured | hybrid | search_eval",
-    "workspace | languages",
+    # Guardrails: PII/secret masking, injection detection, output checks.
+    "workspace | languages | guardrails",
     # Pure secret and path rules, shared by the whole domain and the adapters;
     # progress events of model runs.
     "security | events",
@@ -129,6 +133,11 @@ source_modules = [
     "codalado.eval_runner",
     "codalado.eval_report",
     "codalado.judge",
+    "codalado.guardrails",
+    "codalado.telemetry",
+    "codalado.resilience",
+    "codalado.llm_cache",
+    "codalado.budget",
 ]
 forbidden_modules = [
     "codalado.cli",
@@ -138,6 +147,7 @@ forbidden_modules = [
     "codalado.runner",
     "codalado.git",
     "codalado.sqlite_index",
+    "codalado.trace_export",
     "ollama",
     "litellm",
     "httpx",

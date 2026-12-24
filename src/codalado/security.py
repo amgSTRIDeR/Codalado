@@ -10,7 +10,8 @@ import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
-REDACTED = "[REDACTED]"
+# The placeholder of every redacted secret; PII has its own (codalado.guardrails).
+REDACTED = "[REDACTED_SECRET]"
 
 # Shorter values would match ordinary words and numbers in the text.
 MIN_KNOWN_SECRET_LEN = 8
@@ -121,7 +122,7 @@ class SecretFinding:
     """A secret removed from an outgoing payload; the value itself is never kept."""
 
     source: str  # "prompt" or the attachment path
-    kind: str  # a pattern name such as "sk_api_key", or ENV_VALUE_KIND
+    kind: str  # a pattern name such as "sk_api_key", ENV_VALUE_KIND or a PII kind ("email")
 
 
 def without_secret_env(environ: Mapping[str, str]) -> dict[str, str]:

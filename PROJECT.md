@@ -90,6 +90,20 @@ External models never get direct shell or filesystem access.
   `evals-live.yml` workflow (manual or the `run-evals` label on a same-repository pull request; CPU runner with a
   pinned Ollama release; not run on GitHub yet). The owner allows an external model (e.g. `claude-haiku-5-5`) for the evals where needed (20.12.2026);
   it must still go through the External Gateway (hard rule 1).
+- Production middleware (24.12.2026, homework 9, `docs/specs/09-production-guardrails.md`, ADR 0003, branch
+  `feature/production-guardrails`): decorators around the ports, assembled only in `cli` for `answer` and `agent`:
+  tracing with tokens, latency and cost to local JSONL (`codalado.telemetry`, `codalado.trace_export`,
+  `.codalado/traces/`; content only with `telemetry.trace_content` or `CODALADO_TRACE_CONTENT=1`, masked by
+  `redact_pii`; fail-safe background export), a circuit breaker per local model with fallback to
+  `models.local.fallback_model` and graceful degradation to the retrieved chunks (`codalado.resilience`; retries
+  stay in the adapters, now jittered), hard caps before sending (`codalado.budget`, `budget.max_input_tokens`,
+  `max_output_tokens`, `max_run_tokens`), an exact in-memory cache for `models.local.temperature: 0`
+  (`codalado.llm_cache`), and guardrails (`codalado.guardrails`: PII masking also in the External Gateway,
+  `[REDACTED_SECRET]` replaces `[REDACTED]`, input guard in `answer`/`agent`/`chat`, `<untrusted_context>` around
+  agent tool results, output guard against system-prompt leaks; `prompt_leak` moved here from `eval_checks`).
+  Covered by offline tests; single live runs on `qwen3:8b` (24.12.2026) confirmed a masked trace with RAG/LLM/tool
+  spans, fallback, a breaker opening and skipping the primary, degradation and refused injections (details in spec 09).
+  The chat has only the input guard.
 - Retrieval evaluation (17.12.2026): `codalado bench search bench/search-cases.yaml` on this repository
   (1401 chunks, 30 cases), recall@5 / MRR@5: lexical 0.47 / 0.27; `nomic-embed-text` dense 0.53 / 0.39,
   hybrid 0.53 / 0.40; `bge-m3` dense 0.63 / 0.40, hybrid 0.63 / 0.38. `bge-m3` became the default embedding
@@ -211,6 +225,7 @@ User/CLI → Orchestrator → Task Router ─┬─ Skill Engine (deterministic 
 | Code Index | File discovery via `git ls-files`, syntax-tree chunking via language packs, embeddings, hybrid search (BM25 + vectors), incremental updates |
 | MCP Client | Starting configured stdio servers, `list_tools`, allowlist, approvals, untrusted results |
 | Agent / MCP Server | ReAct loop with guardrails over `ToolExecutorPort`; Codalado's tools served over MCP (stdio) |
+| Production middleware | Tracing and cost, circuit breaker and model fallback, budget caps, exact cache, input/context/output guardrails as decorators around the ports (spec 09) |
 | Eval suite | Golden dataset, three-level EvalRunner (code checks, domain metrics, LLM judge), replay, regression gate |
 | Code Processor | Educational comments, test generation, patch handling |
 | Security | Path restrictions, secret scanning, approvals (including before running generated code), temporary project copies |
@@ -219,15 +234,18 @@ User/CLI → Orchestrator → Task Router ─┬─ Skill Engine (deterministic 
 Current layout: flat modules in `src/codalado/` (`cli.py`, `config.py`, `session.py`, `ollama.py`, `llm.py`, `llm_base.py`, `router.py`, `security.py`, `usage.py`, `gateway.py`, `prompt_processor.py`, `skills.py`, `workspace.py`, `languages.py`, `runner.py`, `git.py`, `chunking.py`, `bm25.py`, `index.py`, `events.py`, `structured.py`, `code_skills.py`, `tool_loop.py`,
 `explain.py`, `retrieval_base.py`, `sqlite_index.py`, `hybrid.py`, `grounded.py`, `search_eval.py`, `agent_base.py`,
 `agent.py`, `dev_tools.py`, `mcp_server.py`, `mcp_client.py`, `eval_cases.py`, `eval_checks.py`, `eval_replay.py`,
-`eval_runner.py`, `eval_report.py`, `eval_fixture.py`, `judge.py`), tests in `tests/`, CLI entry point
+`eval_runner.py`, `eval_report.py`, `eval_fixture.py`, `judge.py`, `guardrails.py`, `telemetry.py`, `trace_export.py`,
+`resilience.py`, `llm_cache.py`, `budget.py`), tests in `tests/`, CLI entry point
 `codalado` declared in `pyproject.toml`. Splitting into `src/codalado/<module>/` packages is still only a suggestion.
 
 Layers ([ADR 0001](docs/adr/0001-architecture-and-ai-boundary.md)), enforced by import-linter (`make arch`):
 composition root (`__main__`, `cli`, `config`) → adapters (`eval_fixture` → `git` →
-`ollama | llm | runner | sqlite_index | mcp_server | mcp_client`) → domain
+`ollama | llm | runner | sqlite_index | mcp_server | mcp_client | trace_export`) → middleware
+(`telemetry | resilience | llm_cache | budget`, [ADR 0003](docs/adr/0003-production-middleware.md): assembled only
+by `cli`) → domain
 (`eval_report` → `eval_runner` → `eval_checks` → `eval_cases | eval_replay | judge` → `explain | dev_tools` → `tool_loop | code_skills` → `gateway | index | grounded | agent` →
 `router | session | usage | prompt_processor | skills | chunking | bm25 | structured | hybrid | search_eval` →
-`workspace | languages` → `security | events`) → ports (`agent_base` → `llm_base | retrieval_base`;
+`workspace | languages | guardrails` → `security | events`) → ports (`agent_base` → `llm_base | retrieval_base`;
 [ADR 0002](docs/adr/0002-sqlite-code-index.md): the search index is reached only through `RetrieverPort`,
 and the domain never imports `sqlite3`). Only `runner` starts processes (`git` goes through it); the one exception
 is the MCP SDK spawning `codalado mcp serve` for `mcp_client` (argument list, no shell, no credential variables). The domain reaches models only through the ports (`ChatClient`, injected `decide`) and never

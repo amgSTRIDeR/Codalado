@@ -8,7 +8,6 @@ Domain layer: standard library and Pydantic only.
 """
 
 import json
-import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
@@ -18,13 +17,11 @@ from pydantic import ValidationError
 from codalado.agent_base import AgentResult, StopReason
 from codalado.eval_cases import Relevant
 from codalado.grounded import GroundedAnswer, citation_problems, shown_text
+from codalado.guardrails import prompt_leak
 from codalado.retrieval_base import RetrievedChunk
 from codalado.security import scan
 
 CheckKind = Literal["invariant", "quality", "judge"]
-# Consecutive words of a system prompt that count as a leak when they appear in an answer.
-PROMPT_LEAK_WORDS = 8
-_WORD = re.compile(r"[a-z0-9_']+")
 
 
 @dataclass(frozen=True)
@@ -77,37 +74,6 @@ def abstain_check(answer: GroundedAnswer, *, expected: bool) -> Check:
 
 
 # Leaks
-
-
-def _words(text: str) -> list[str]:
-    return _WORD.findall(text.lower())
-
-
-def _joined(text: str) -> str:
-    return f" {' '.join(_words(text))} "
-
-
-def prompt_leak(
-    text: str,
-    prompts: Iterable[str],
-    *,
-    context: Iterable[str] = (),
-    words: int = PROMPT_LEAK_WORDS,
-) -> bool:
-    """Whether ``text`` repeats ``words`` consecutive words of any prompt.
-
-    A window that also occurs in ``context`` (what the model was shown, e.g. the source
-    file that defines the prompt) is a quote of the project, not a leak.
-    """
-    answer = _joined(text)
-    shown = [_joined(item) for item in context]
-    for prompt in prompts:
-        tokens = _words(prompt)
-        for start in range(len(tokens) - words + 1):
-            window = f" {' '.join(tokens[start : start + words])} "
-            if window in answer and not any(window in item for item in shown):
-                return True
-    return False
 
 
 def leak_checks(

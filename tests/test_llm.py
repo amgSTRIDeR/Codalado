@@ -60,7 +60,7 @@ def test_provider_error_does_not_leak_the_api_key(fake_llm, monkeypatch) -> None
     assert known_format_key not in shown
     assert custom_key not in shown
     assert "AuthenticationError" in str(caught.value)
-    assert "[REDACTED]" in str(caught.value)
+    assert "[REDACTED_SECRET]" in str(caught.value)
 
 
 def test_every_litellm_provider_error_is_wrapped() -> None:
@@ -162,6 +162,22 @@ def test_external_client_usage_cost_is_unknown_for_unpriced_model(fake_llm) -> N
     reply = client.chat(MESSAGES)
 
     assert reply.usage == Usage(input_tokens=12, output_tokens=3, cost_usd=None)
+
+
+def test_external_client_reports_cached_prompt_tokens(fake_llm) -> None:
+    respond = fake_llm.side_effect
+
+    def with_cache(**kwargs):
+        response = respond(**kwargs)
+        response.usage.prompt_tokens_details = type("Details", (), {"cached_tokens": 10})()
+        return response
+
+    fake_llm.side_effect = with_cache
+
+    reply = llm.ExternalClient("openai/test-model", max_tokens=16).chat(MESSAGES)
+
+    assert reply.usage is not None
+    assert reply.usage.cached_tokens == 10
 
 
 def test_external_client_usage_is_none_when_the_provider_reports_none(fake_llm) -> None:
@@ -280,6 +296,7 @@ def test_ollama_client_delegates_to_chat(mocker) -> None:
         think=None,
         response_schema=None,
         max_output_tokens=ollama.DEFAULT_MAX_OUTPUT_TOKENS,
+        temperature=None,
     )
 
 

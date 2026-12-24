@@ -30,6 +30,8 @@ Cloud LLMs are useful for difficult software engineering problems, but many ever
 - [ ] MCP server tools (stdio) in the tool registry, with an allowlist, argument validation, and approvals.
 - [x] A multi-step agent (`codalado agent`) with a step limit, a token budget, loop detection, and approval of every tool that changes something, over Codalado's own MCP server (`codalado mcp serve`: code search, symbol reading, patch proposals saved for review and never applied). Tested offline and in two live runs; reliability with a local 8B model is not measured, and its patch diffs are often malformed (the server refuses them).
 
+- [x] Production middleware for `codalado answer` and `codalado agent` (spec 09): local JSONL traces with spans, tokens, latency and cost (`.codalado/traces/`, prompts only when enabled and always masked), a circuit breaker per local model with an optional fallback model and a degraded answer (the retrieved code) when no model responds, hard budget caps before sending, an exact cache for `temperature: 0`, PII masking before external requests, and prompt-injection guards (input check, isolated tool results, output check). Tested offline and confirmed in single live runs on `qwen3:8b` (24.12.2026).
+
 No API charges are incurred by purely local operations. Local inference still requires computing resources.
 
 ## Architecture
@@ -290,6 +292,8 @@ The MVP is designed around the following controls:
 - Protection of existing uncommitted changes.
 - MCP servers only from configuration, allowlisted tools, approval of calls, and no secrets in the server environment.
 - The agent runs a tool without approval only if Codalado treats it as read-only: an MCP server's own annotations can only make the policy stricter.
+- E-mail addresses, phone numbers and card numbers are masked like secrets before an external request; requests that try to override the assistant's instructions are refused before any model call (`answer`, `agent`, `chat`); tool results reach the agent's model inside `<untrusted_context>` blocks.
+- Traces stay on the machine (`.codalado/traces/`, git-ignored) and hold metadata only unless `telemetry.trace_content` is on; recorded text is masked first. A broken or slow trace writer never delays an answer.
 
 Secret detection is not a guarantee against disclosure. Review outgoing data before approval. The MVP is not intended to be a hardened production security boundary or a fully autonomous coding agent.
 

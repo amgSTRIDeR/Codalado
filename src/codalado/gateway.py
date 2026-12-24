@@ -17,6 +17,7 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import Any, Protocol
 
+from codalado.guardrails import pii_kinds, redact_pii
 from codalado.llm_base import (
     ChatChunk,
     ChatClient,
@@ -202,8 +203,9 @@ class Gateway:
         return _refuse(f"no decision after {MAX_APPROVAL_ROUNDS} approval rounds")
 
     def _redact(self, source: str, text: str, findings: list[SecretFinding]) -> str:
-        findings += [SecretFinding(source, kind) for kind in scan(text, self.known_secrets)]
-        return redact(text, self.known_secrets)
+        # PII is masked too (homework 9): it never reaches a cloud model unmasked.
+        findings += [SecretFinding(source, kind) for kind in pii_kinds(text, self.known_secrets)]
+        return redact_pii(text, self.known_secrets)
 
     def _send(
         self,
@@ -271,7 +273,7 @@ class BatchPreview:
 
 def _redacted(messages: Iterable[Mapping[str, Any]], known: Sequence[str]) -> tuple:
     return tuple(
-        MappingProxyType({"role": str(m["role"]), "content": redact(str(m["content"]), known)})
+        MappingProxyType({"role": str(m["role"]), "content": redact_pii(str(m["content"]), known)})
         for m in messages
     )
 
@@ -303,7 +305,8 @@ def prepare_batch(
     estimates: list[CostEstimate] = []
     for request_id, messages in requests:
         for message in messages:
-            findings += [SecretFinding(request_id, k) for k in scan(str(message["content"]), known)]
+            content = str(message["content"])
+            findings += [SecretFinding(request_id, k) for k in pii_kinds(content, known)]
         redacted = _redacted(messages, known)
         if any(scan(message["content"], known) for message in redacted):
             raise BatchRefusedError(f"{request_id}: a secret is still present after redaction")
