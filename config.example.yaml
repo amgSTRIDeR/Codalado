@@ -32,7 +32,7 @@ budget:                     # checked against the estimate before a request is s
   max_session_cost_usd: 1.00
   max_input_tokens: 32000   # per request, any model (estimated)
   max_output_tokens: 16384  # the largest output limit a client may have
-  max_run_tokens: 200000    # one chat session or agent run
+  max_run_tokens: 200000    # one `answer` or `agent` command (not applied to chat)
 
 telemetry:                  # local traces in .codalado/traces/ (JSONL, never sent anywhere)
   enabled: true
