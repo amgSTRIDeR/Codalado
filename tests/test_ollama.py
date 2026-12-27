@@ -153,6 +153,16 @@ def test_client_sends_its_output_token_limit(ollama_api) -> None:
     assert json.loads(route.calls.last.request.content)["options"]["num_predict"] == 256
 
 
+def test_client_sends_its_temperature_only_when_set(ollama_api) -> None:
+    route = ollama_api.post("/api/chat").respond(json=_chat_response({"content": "ok"}))
+
+    ollama.OllamaClient(MODEL, temperature=0.0).chat(MESSAGES)
+    assert json.loads(route.calls.last.request.content)["options"]["temperature"] == 0.0
+
+    ollama.OllamaClient(MODEL).chat(MESSAGES)
+    assert "temperature" not in json.loads(route.calls.last.request.content)["options"]
+
+
 def test_chat_reports_usage_and_finish_reason(ollama_api) -> None:
     ollama_api.post("/api/chat").respond(
         json={

@@ -155,7 +155,7 @@ class Gateway:
 - Forbidden attachments are **dropped** and listed in `Preview.excluded`; their content never
   enters the payload.
 - Secrets in the prompt and in kept attachments (their text and their path) are **redacted**
-  (`[REDACTED]`) with the existing `redact()` patterns plus the values of credential variables
+  (`[REDACTED_SECRET]`; PII as `[REDACTED_EMAIL]`, `[REDACTED_PHONE]`, `[REDACTED_CARD]` since homework 9) with the existing `redact()` patterns plus the values of credential variables
   (`secret_env_values`). Each hit is listed in `Preview.findings`, without the secret value.
 - The redacted payload is scanned again. Any remaining finding → refusal (defence in depth).
 

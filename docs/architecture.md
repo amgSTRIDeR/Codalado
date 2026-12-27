@@ -44,12 +44,18 @@ flowchart LR
         evalMod["search_eval"]
         agent["agent (AgentRunner)"]
         devTools["dev_tools"]
-        security["security · workspace"]
+        security["security · workspace · guardrails"]
         evals["eval_runner · eval_checks · eval_report<br/>eval_cases · eval_replay · judge"]
+    end
+
+    subgraph middleware["middleware (homework 9)"]
+        direction TB
+        mw["telemetry · resilience<br/>llm_cache · budget"]
     end
 
     subgraph adapters["adapters"]
         direction TB
+        traceA["trace_export"]
         ollamaA["ollama"]
         llmA["llm (LiteLLM)"]
         sqliteA["sqlite_index"]
@@ -104,9 +110,31 @@ flowchart LR
     gitA --> gitBin
 ```
 
-External requests leave only through `gateway` → `llm` after a secret scan, a payload
-preview and the user's approval (spec 02). The agent and the MCP server never reach an
-external model.
+External requests leave only through `gateway` → `llm` after a secret and PII scan, a
+payload preview and the user's approval (spec 02). The agent and the MCP server never reach an
+external model. `answer` and `agent` reach the local model through the middleware stack below;
+traces go to `.codalado/traces/` through `trace_export`.
+
+## Production middleware
+
+Decorators that implement the ports they wrap, assembled only by `cli` (spec 09,
+[ADR 0003](adr/0003-production-middleware.md)). The domain never imports them.
+
+```mermaid
+flowchart LR
+    q([request]) --> ig["InputGuard<br/>(normalize, injection)"]
+    ig --> og["GuardedChatClient<br/>(output guard)"]
+    og --> cache["CachedChatClient<br/>(temperature 0)"]
+    cache --> bud["BudgetGuard<br/>(caps before sending)"]
+    bud --> res["ResilientChatClient"]
+    res -- "breaker closed" --> p["Instrumented → Ollama primary<br/>(timeout, transient retries)"]
+    res -- "failure or open" --> f["Instrumented → Ollama fallback"]
+    res -- "none answered" --> deg["degraded: chunks, exit 1"]
+    p & f -. "llm.generation spans" .-> tr[("Tracer → BackgroundExporter<br/>→ .codalado/traces/*.jsonl")]
+```
+
+The agent's tools run through `InstrumentedToolExecutor(IsolatingToolExecutor(McpToolExecutor))`:
+`tool.call` spans, `<untrusted_context>` around results, injection flags in the trace.
 
 ## Agent run over MCP
 
@@ -187,10 +215,11 @@ import each other. Source of truth: `[tool.importlinter]` in `pyproject.toml`
 ```mermaid
 flowchart TB
     root["composition root: __main__ → cli → config"]
-    adapters["adapters: eval_fixture → git → ollama | llm | runner | sqlite_index | mcp_server | mcp_client"]
-    domain["domain: eval_report → eval_runner → eval_checks → eval_cases | eval_replay | judge<br/>→ explain | dev_tools → tool_loop | code_skills → gateway | index | grounded | agent<br/>→ router | session | usage | prompt_processor | skills | chunking | bm25 | structured | hybrid | search_eval<br/>→ workspace | languages → security | events"]
+    adapters["adapters: eval_fixture → git → ollama | llm | runner | sqlite_index | mcp_server | mcp_client | trace_export"]
+    middleware["middleware: telemetry | resilience | llm_cache | budget"]
+    domain["domain: eval_report → eval_runner → eval_checks → eval_cases | eval_replay | judge<br/>→ explain | dev_tools → tool_loop | code_skills → gateway | index | grounded | agent<br/>→ router | session | usage | prompt_processor | skills | chunking | bm25 | structured | hybrid | search_eval<br/>→ workspace | languages | guardrails → security | events"]
     ports["ports: agent_base → llm_base | retrieval_base"]
-    root --> adapters --> domain --> ports
+    root --> adapters --> middleware --> domain --> ports
 ```
 
 Only `runner` starts processes; the one exception is the MCP SDK starting

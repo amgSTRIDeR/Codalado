@@ -11,6 +11,8 @@ models:
     think: false            # reasoning mode of thinking models; slower when true
     timeout_s: 120          # seconds per request, including a cold model load
     max_output_tokens: 4096 # Ollama num_predict: caps every answer (Ollama's default is unlimited)
+    fallback_model: null    # e.g. qwen3:4b: answers when the primary fails or its circuit is open
+    temperature: null       # 0: deterministic requests, served from the exact cache when repeated
   embedding:                # local model for semantic code search; `embedding: null` turns it off
     model: bge-m3           # must be pulled: ollama pull bge-m3; a change re-embeds the index
     document_prefix: ""     # task prefixes; nomic-embed-text needs "search_document: " / "search_query: "
@@ -25,9 +27,20 @@ models:
     max_output_tokens: 8192 # max_tokens of every request (bounds the cost); includes reasoning
     timeout_s: 60
 
-budget:                     # checked against the cost estimate before approval
+budget:                     # checked against the estimate before a request is sent
   max_request_cost_usd: 0.25
   max_session_cost_usd: 1.00
+  max_input_tokens: 32000   # per request, any model (estimated)
+  max_output_tokens: 16384  # the largest output limit a client may have
+  max_run_tokens: 200000    # one chat session or agent run
+
+telemetry:                  # local traces in .codalado/traces/ (JSONL, never sent anywhere)
+  enabled: true
+  trace_content: false      # true: also prompts and answers, PII and secrets masked
+
+resilience:                 # circuit breaker of each local model
+  failure_threshold: 3      # consecutive failures that open it
+  cooldown_s: 30            # then one probe request decides
 
 output:
   language: ru              # ru: external answers are translated by the local model; or en

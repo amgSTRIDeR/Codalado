@@ -6,6 +6,7 @@ both depend on it without importing each other.
 
 import logging
 import math
+import random
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -14,6 +15,21 @@ from typing import Any, Protocol
 MAX_RETRIES = 2
 BACKOFF_BASE_S = 0.5
 BACKOFF_CAP_S = 4.0
+
+_random = random.SystemRandom()
+
+
+def backoff_jitter(delay: float) -> float:
+    """A random delay in ``[delay / 2, delay]`` ("equal jitter").
+
+    Spreads the retries of concurrent clients so they do not hit a recovering service
+    at the same moment, while keeping at least half of the backoff.
+    """
+    return _random.uniform(delay / 2, delay)
+
+
+# Replaced in tests, so delays are exact.
+_jitter = backoff_jitter
 
 
 class LLMError(Exception):
@@ -28,7 +44,9 @@ def call_with_retries[T](
     logger: logging.Logger,
     model: str,
 ) -> tuple[T, int]:
-    """Run ``attempt_once``; retry transient errors with backoff. Returns the result and attempts.
+    """Run ``attempt_once``; retry transient errors with jittered exponential backoff.
+
+    Returns the result and the number of attempts.
 
     A non-transient error, or a transient one after ``MAX_RETRIES`` retries, propagates
     unchanged: the adapter maps it to its own ``LLMError``.
@@ -40,7 +58,7 @@ def call_with_retries[T](
         except Exception as exc:
             if attempt > MAX_RETRIES or not is_transient(exc):
                 raise
-            delay = min(BACKOFF_BASE_S * 2 ** (attempt - 1), BACKOFF_CAP_S)
+            delay = _jitter(min(BACKOFF_BASE_S * 2 ** (attempt - 1), BACKOFF_CAP_S))
             # The error class only: provider messages may echo request data.
             logger.warning(
                 "llm_retry model=%s error=%s attempt=%d delay_s=%.1f",
@@ -95,9 +113,13 @@ class Usage:
     input_tokens: int
     output_tokens: int
     cost_usd: float | None  # None when the model has no known price
+    # Input tokens served from the provider's prompt cache; None when not reported.
+    cached_tokens: int | None = None
 
     def __post_init__(self) -> None:
         _check_tokens(input_tokens=self.input_tokens, output_tokens=self.output_tokens)
+        if self.cached_tokens is not None:
+            _check_tokens(cached_tokens=self.cached_tokens)
         _check_cost("cost_usd", self.cost_usd)
 
 

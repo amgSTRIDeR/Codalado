@@ -80,6 +80,8 @@ def retry_sleeps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     delays: list[float] = []
     monkeypatch.setattr("codalado.ollama._sleep", delays.append)
     monkeypatch.setattr("codalado.llm._sleep", delays.append)
+    # Exact delays in assertions; the jitter itself is tested in test_llm_base.py.
+    monkeypatch.setattr("codalado.llm_base._jitter", lambda delay: delay)
     return delays
 
 

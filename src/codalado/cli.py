@@ -7,7 +7,9 @@ import os
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Mapping, Sequence
+import uuid
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -23,9 +25,10 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
-from codalado import git, llm, ollama
+from codalado import __version__, git, llm, ollama
 from codalado.agent import DEFAULT_MAX_STEPS, DEFAULT_MAX_TOTAL_TOKENS, AgentRunner
 from codalado.agent_base import AgentState, StopReason, ToolCallRecord
+from codalado.budget import BudgetExceededError, BudgetGuard, RequestLimits, RunBudget
 from codalado.code_skills import code_skills
 from codalado.config import Config, ConfigError, LoadedConfig, LocalModelConfig, load_config
 from codalado.dev_tools import DevTools
@@ -55,6 +58,13 @@ from codalado.gateway import (
     prepare_batch,
 )
 from codalado.grounded import GroundedResult, answer_from_chunks
+from codalado.guardrails import (
+    GuardedChatClient,
+    GuardrailError,
+    InputGuard,
+    IsolatingToolExecutor,
+    OutputGuard,
+)
 from codalado.hybrid import HybridRetriever
 from codalado.index import build_index, index_status
 from codalado.judge import MAX_CORRECTIONS as JUDGE_MAX_CORRECTIONS
@@ -69,6 +79,7 @@ from codalado.judge import (
     parse_labels,
 )
 from codalado.llm_base import ChatClient, ChatReply, LLMError, ToolCall
+from codalado.llm_cache import CachedChatClient, InMemoryTTLCache
 from codalado.mcp_client import (
     CODALADO_READ_ONLY_TOOLS,
     McpConnectionError,
@@ -77,6 +88,7 @@ from codalado.mcp_client import (
 )
 from codalado.mcp_server import build_server
 from codalado.prompt_processor import make_optimizer, make_translator
+from codalado.resilience import CircuitBreaker, ModelsUnavailableError, ResilientChatClient
 from codalado.retrieval_base import RetrievalError, RetrievedChunk, SearchFilters, SearchQuery
 from codalado.router import (
     Executor,
@@ -91,7 +103,16 @@ from codalado.security import secret_env_values
 from codalado.session import ChatSession
 from codalado.skills import SkillRegistry
 from codalado.sqlite_index import SqliteIndex
+from codalado.telemetry import (
+    BackgroundExporter,
+    InstrumentedChatClient,
+    InstrumentedRetriever,
+    InstrumentedToolExecutor,
+    NullExporter,
+    Tracer,
+)
 from codalado.tool_loop import DEFAULT_MAX_TOOL_ROUNDS, TOOLS_SYSTEM_PROMPT, run_tool_loop
+from codalado.trace_export import JsonlTraceExporter
 from codalado.usage import Budget, SessionUsage
 
 MIN_PYTHON = (3, 15)
@@ -153,7 +174,126 @@ def _local_client(local: LocalModelConfig) -> ollama.OllamaClient:
         timeout=local.timeout_s,
         think=local.think,
         max_output_tokens=local.max_output_tokens,
+        temperature=local.temperature,
     )
+
+
+# Production middleware (homework 9, docs/specs/09-production-guardrails.md).
+
+TRACE_DIR = Path(".codalado") / "traces"
+# How long a command may wait at exit for its traces to be written; never longer.
+TRACE_FLUSH_TIMEOUT_S = 2.0
+# Exit code of a request refused by the input guard (as for an invalid argument).
+REFUSED_EXIT_CODE = 2
+# Deterministic replies of this process (temperature 0), shared by its commands.
+_response_cache = InMemoryTTLCache()
+
+
+def _tenant_id(workspace: Path) -> str:
+    """The project a cache entry or trace belongs to: a hash of its root, not the path."""
+    return hashlib.sha256(str(workspace.resolve()).encode()).hexdigest()[:16]
+
+
+def _trace_content_enabled(config: Config) -> bool:
+    flag = os.environ.get("CODALADO_TRACE_CONTENT", "").strip().lower()
+    return config.telemetry.trace_content or flag in {"1", "true", "yes"}
+
+
+@contextmanager
+def _tracing(config: Config, workspace: Path | None) -> Iterator[Tracer]:
+    """A tracer writing to ``.codalado/traces/`` off the request path; flushed at exit."""
+    exporter: BackgroundExporter | None = None
+    if config.telemetry.enabled and workspace is not None:
+        exporter = BackgroundExporter(JsonlTraceExporter(workspace / TRACE_DIR))
+    tracer = Tracer(
+        exporter or NullExporter(),
+        session_id=uuid.uuid4().hex,
+        tenant_id=_tenant_id(workspace or Path.cwd()),
+        app_version=__version__,
+        trace_content=_trace_content_enabled(config),
+        known_secrets=secret_env_values(os.environ),
+    )
+    try:
+        yield tracer
+    finally:
+        if exporter is not None:
+            exporter.close(timeout=TRACE_FLUSH_TIMEOUT_S)
+
+
+def _production_client(config: Config, tracer: Tracer, run: RunBudget) -> GuardedChatClient:
+    """The local model behind the full stack, outermost first.
+
+    Output guard → exact cache → budget caps → fallback chain with a circuit breaker per
+    model → tracing of each attempt → the adapter (timeouts, transient retries).
+    """
+    local = config.models.local
+    settings = config.resilience
+
+    def breaker(model: str) -> CircuitBreaker:
+        return CircuitBreaker(
+            failure_threshold=settings.failure_threshold,
+            cooldown_s=settings.cooldown_s,
+            on_change=lambda old, new: tracer.event(
+                "llm.circuit", model=model, from_state=old, to_state=new
+            ),
+        )
+
+    routes: list[tuple[Any, CircuitBreaker]] = [
+        (InstrumentedChatClient(_local_client(local), tracer), breaker(local.model))
+    ]
+    if local.fallback_model is not None:
+        fallback = local.model_copy(update={"model": local.fallback_model, "fallback_model": None})
+        routes.append(
+            (
+                InstrumentedChatClient(_local_client(fallback), tracer, fallback=True),
+                breaker(local.fallback_model),
+            )
+        )
+    budget = config.budget
+    limited = BudgetGuard(
+        ResilientChatClient(routes, on_event=tracer.event),
+        RequestLimits(
+            max_input_tokens=budget.max_input_tokens,
+            max_output_tokens=budget.max_output_tokens,
+            max_request_cost_usd=budget.max_request_cost_usd,
+        ),
+        run=run,
+        max_output_tokens=local.max_output_tokens,
+    )
+
+    def cache_hit(model: str) -> None:
+        tracer.count("cache_hits")
+        tracer.event("llm.cache_hit", model=model)
+
+    cached = CachedChatClient(
+        limited,
+        _response_cache,
+        tenant_id=tracer.tenant_id,
+        deterministic=local.temperature == 0,
+        on_hit=cache_hit,
+    )
+    return GuardedChatClient(cached, OutputGuard(secret_env_values(os.environ)))
+
+
+def _checked_input(text: str, tracer: Tracer, root_name: str) -> str:
+    """The normalized request, or exit with ``REFUSED_EXIT_CODE`` when the guard refuses it."""
+    verdict = InputGuard().check(text)
+    if verdict.allowed:
+        return verdict.text
+    with tracer.root(root_name) as root:
+        root.status = "blocked"
+        root.set(guard_reasons=verdict.reasons)
+    err_console.print(Text("Request refused: " + "; ".join(verdict.reasons) + ".", style="red"))
+    raise typer.Exit(code=REFUSED_EXIT_CODE)
+
+
+def _trace_input(tracer: Tracer, root: Any, text: str) -> None:
+    if tracer.trace_content:
+        root.set(input=tracer.content(text))
+
+
+def _run_budget(config: Config) -> RunBudget:
+    return RunBudget(max_tokens=config.budget.max_run_tokens)
 
 
 def _embedder(config: Config) -> ollama.OllamaEmbedder | None:
@@ -445,6 +585,13 @@ def chat(ctx: typer.Context) -> None:
             err_console.print(f"[red]Unknown command {command}.[/red] Available: {commands}")
             continue
 
+        verdict = InputGuard().check(text)
+        if not verdict.allowed:
+            err_console.print(
+                Text("Message refused: " + "; ".join(verdict.reasons) + ".", style="red")
+            )
+            continue
+        text = verdict.text
         try:
             request = RouteRequest(text)
         except InvalidRouteRequestError as exc:
@@ -910,10 +1057,33 @@ def agent(
     Searching and reading run on their own; saving a patch proposal needs your approval.
     """
     config = _load_config_or_exit(ctx).config
-    _workspace_or_exit()  # fail early outside a git repository
-    client = _local_client(config.models.local)
+    workspace = _workspace_or_exit()  # fail early outside a git repository
+    with _tracing(config, workspace) as tracer:
+        goal = _checked_input(goal, tracer, "agent.run")
+        with tracer.root("agent.run", max_steps=max_steps, max_tokens=max_tokens) as root:
+            _trace_input(tracer, root, goal)
+            _agent_traced(ctx, goal, config, tracer, root, max_steps, max_tokens)
+
+
+def _agent_traced(
+    ctx: typer.Context,
+    goal: str,
+    config: Config,
+    tracer: Tracer,
+    root: Any,
+    max_steps: int,
+    max_tokens: int,
+) -> None:
+    client = _production_client(config, tracer, _run_budget(config))
+
+    def flag_injection(tool_name: str, patterns: list[str]) -> None:
+        tracer.event("guard.indirect_injection", tool_name=tool_name, patterns=patterns)
+
     try:
-        with _agent_executor(Path.cwd(), ctx.obj.config_path) as executor:
+        with _agent_executor(Path.cwd(), ctx.obj.config_path) as mcp_executor:
+            executor = InstrumentedToolExecutor(
+                IsolatingToolExecutor(mcp_executor, on_injection=flag_injection), tracer
+            )
             agent_runner = AgentRunner(
                 client,
                 executor,
@@ -927,15 +1097,26 @@ def agent(
                 approved = _approve_tool_call(result.pending_call)  # type: ignore[arg-type]
                 with err_console.status(f"Working with {escape(client.model)}..."):
                     result = agent_runner.resume(result, approved=approved)
+    except ModelsUnavailableError as exc:
+        root.status = "degraded"
+        err_console.print(Text(f"Degraded: {exc}. The agent stopped without an answer.",
+                               style="yellow"))
+        raise typer.Exit(code=1) from exc
+    except (BudgetExceededError, GuardrailError) as exc:
+        root.status = "refused"
+        err_console.print(Text(f"Refused: {exc}", style="red"))
+        raise typer.Exit(code=1) from exc
     except (LLMError, McpConnectionError) as exc:
         err_console.print(f"[red]Error:[/red] {escape(str(exc))}")
         raise typer.Exit(code=1) from exc
     state = result.state
+    root.set(stop_reason=str(result.stop_reason), steps=state.step_count)
     summary = f"{result.stop_reason} in {state.step_count} steps, {state.total_tokens} tokens"
     if result.answer is not None:
         console.print(Panel(Text(result.answer), title="Answer", title_align="left"))
         console.print(Text(summary.capitalize(), style="dim"))
         return
+    root.status = str(result.stop_reason)
     err_console.print(Text(f"Stopped: {summary}.", style="yellow"))
     raise typer.Exit(code=1)
 
@@ -1000,10 +1181,27 @@ def answer(
     config = _load_config_or_exit(ctx).config
     workspace = _workspace_or_exit()
     embedder = None if lexical else _embedder(config)
+    with _tracing(config, workspace) as tracer:
+        question = _checked_input(question, tracer, "rag.answer")
+        with tracer.root("rag.answer", top_k=k) as root:
+            _trace_input(tracer, root, question)
+            _answer_traced(question, k, filters, embedder, config, workspace, tracer, root, as_json)
+
+
+def _answer_traced(
+    question: str,
+    k: int,
+    filters: SearchFilters,
+    embedder: ollama.OllamaEmbedder | None,
+    config: Config,
+    workspace: Path,
+    tracer: Tracer,
+    root: Any,
+    as_json: bool,
+) -> None:
+    retriever = InstrumentedRetriever(HybridRetriever(SqliteIndex(workspace), embedder), tracer)
     try:
-        outcome = HybridRetriever(SqliteIndex(workspace), embedder).search_with_mode(
-            SearchQuery(question, top_k=k, filters=filters)
-        )
+        outcome = retriever.search_with_mode(SearchQuery(question, top_k=k, filters=filters))
     except RetrievalError as exc:
         err_console.print(f"[red]Error:[/red] {escape(str(exc))}")
         raise typer.Exit(code=1) from exc
@@ -1011,7 +1209,7 @@ def answer(
         err_console.print(Text(outcome.notice, style="yellow"))
 
     local = config.models.local
-    client = _local_client(local)
+    client = _production_client(config, tracer, _run_budget(config))
     result: GroundedResult | None = None
     try:
         with err_console.status(f"Answering with {escape(local.model)}...") as status:
@@ -1028,8 +1226,17 @@ def answer(
                 elif isinstance(event, Done):
                     result = event.result
     except KeyboardInterrupt:
+        root.status = "cancelled"
         err_console.print("[yellow]Request cancelled.[/yellow]")
         raise typer.Exit(code=1) from None
+    except ModelsUnavailableError as exc:
+        root.status = "degraded"
+        _print_degraded(str(exc), outcome.chunks, as_json)
+        raise typer.Exit(code=1) from exc
+    except (BudgetExceededError, GuardrailError) as exc:
+        root.status = "refused"
+        err_console.print(Text(f"Refused: {exc}", style="red"))
+        raise typer.Exit(code=1) from exc
     except LLMError as exc:
         err_console.print(Text(f"Local model error: {exc}", style="red"))
         raise typer.Exit(code=1) from exc
@@ -1040,6 +1247,31 @@ def answer(
         console.print_json(_grounded_json(result))
     else:
         _print_grounded(result)
+
+
+def _print_degraded(reason: str, chunks: Sequence[RetrievedChunk], as_json: bool) -> None:
+    """Graceful degradation: no model answered, so show what retrieval found, honestly."""
+    found = [
+        {
+            "chunk_id": chunk.chunk_id,
+            "path": chunk.metadata.path,
+            "start_line": chunk.metadata.start_line,
+            "end_line": chunk.metadata.end_line,
+            "symbol": chunk.metadata.symbol,
+        }
+        for chunk in chunks
+    ]
+    err_console.print(
+        Text(f"Degraded: {reason}. Showing the retrieved code without an answer.", style="yellow")
+    )
+    if as_json:
+        console.print_json(json.dumps({"status": "degraded", "reason": reason, "chunks": found}))
+        return
+    for number, item in enumerate(found, start=1):
+        line = Text(f"[{number}] ", style="bold")
+        line.append(f"{item['path']}:{item['start_line']}-{item['end_line']}", style="bold")
+        line.append(f"  {item['symbol'] or ''}")
+        console.print(line)
 
 
 bench_app = typer.Typer(help="Measure Codalado on fixed sets of cases.", no_args_is_help=True)

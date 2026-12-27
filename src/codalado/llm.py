@@ -158,7 +158,14 @@ def _usage(model: str, response: Any) -> Usage | None:
     if reported is None:
         return None
     input_tokens, output_tokens = reported.prompt_tokens, reported.completion_tokens
-    return Usage(input_tokens, output_tokens, _cost(model, input_tokens, output_tokens))
+    # Provider prompt-cache hits (OpenAI-style details; LiteLLM maps Anthropic's to it).
+    cached = getattr(getattr(reported, "prompt_tokens_details", None), "cached_tokens", None)
+    return Usage(
+        input_tokens,
+        output_tokens,
+        _cost(model, input_tokens, output_tokens),
+        cached_tokens=cached if isinstance(cached, int) and cached >= 0 else None,
+    )
 
 
 def complete(

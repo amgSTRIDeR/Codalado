@@ -146,14 +146,18 @@ def _request(
     think: bool | None,
     response_schema: Mapping[str, Any] | None,
     max_output_tokens: int,
+    temperature: float | None = None,
 ) -> dict[str, Any]:
+    options: dict[str, Any] = {"num_predict": max_output_tokens}
+    if temperature is not None:
+        options["temperature"] = temperature
     return {
         "model": model,
         "messages": messages,
         "tools": tools,
         "think": think,
         "format": response_schema,
-        "options": {"num_predict": max_output_tokens},
+        "options": options,
     }
 
 
@@ -165,6 +169,7 @@ def chat(
     think: bool | None = None,
     response_schema: Mapping[str, Any] | None = None,
     max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS,
+    temperature: float | None = None,
 ) -> ChatReply:
     """Send a non-streaming chat request. Raises ``OllamaError`` on failure.
 
@@ -179,9 +184,12 @@ def chat(
     structured outputs). The reply is still untrusted and must be validated.
 
     ``max_output_tokens`` caps the answer (``num_predict``); a cut answer is
-    marked ``truncated``.
+    marked ``truncated``. ``temperature`` is sent only when set (0 makes the reply
+    deterministic enough for the exact response cache).
     """
-    request = _request(model, messages, tools, think, response_schema, max_output_tokens)
+    request = _request(
+        model, messages, tools, think, response_schema, max_output_tokens, temperature
+    )
     started = time.monotonic()
     response, attempts = _with_retries(model, lambda: _send_once(timeout, request))
     reply = ChatReply(
@@ -209,13 +217,16 @@ def stream(
     think: bool | None = None,
     response_schema: Mapping[str, Any] | None = None,
     max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS,
+    temperature: float | None = None,
 ) -> Iterator[ChatChunk]:
     """Stream a chat request: text deltas, then one chunk with the aggregated reply.
 
     Same rules as ``chat``. A transient error is retried only before the first
     chunk arrives: after that, part of the answer has already been shown.
     """
-    request = _request(model, messages, tools, think, response_schema, max_output_tokens)
+    request = _request(
+        model, messages, tools, think, response_schema, max_output_tokens, temperature
+    )
     started = time.monotonic()
     with _raw_client(timeout) as client:
 
@@ -260,11 +271,13 @@ class OllamaClient:
         timeout: float = DEFAULT_CHAT_TIMEOUT_S,
         think: bool | None = None,
         max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS,
+        temperature: float | None = None,
     ) -> None:
         self.model = model
         self.timeout = timeout
         self.think = think
         self.max_output_tokens = max_output_tokens
+        self.temperature = temperature
 
     def chat(
         self,
@@ -280,6 +293,7 @@ class OllamaClient:
             think=self.think,
             response_schema=response_schema,
             max_output_tokens=self.max_output_tokens,
+            temperature=self.temperature,
         )
 
     def stream(
@@ -296,6 +310,7 @@ class OllamaClient:
             think=self.think,
             response_schema=response_schema,
             max_output_tokens=self.max_output_tokens,
+            temperature=self.temperature,
         )
 
 
