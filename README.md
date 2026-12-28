@@ -148,12 +148,17 @@ uv run codalado doctor
 
 ### Configuration (proposed)
 
-Implemented now: an optional `config.yaml` in the current directory (or `--config PATH`) with the `models.local`
-(`provider`, `model`, `think`, `timeout_s`), `models.external` (`default`, `tiers`, `max_output_tokens`,
-`timeout_s`), `budget` (`max_request_cost_usd`, `max_session_cost_usd`) and `output` (`language`: `ru` or `en`)
-sections; see `config.example.yaml`. Without `models.external`, `chat` never sends anything outside. Without the
-file, built-in defaults are used. Unknown keys are rejected, so the other sections below are planned and not
-accepted yet. Approval of external requests is always on and has no config switch.
+Implemented now: an optional `config.yaml` in the current directory (or `--config PATH`) with the sections
+`models.local` (`provider`, `model`, `think`, `timeout_s`, `max_output_tokens`, `fallback_model`, `temperature`),
+`models.embedding` (`model`, `document_prefix`, `query_prefix`, `batch_size`, `timeout_s`; `embedding: null`
+turns semantic search off), `models.external` (`default`, `tiers`, `max_output_tokens`, `timeout_s`), `budget`
+(`max_request_cost_usd`, `max_session_cost_usd`, `max_input_tokens`, `max_output_tokens`, `max_run_tokens`),
+`telemetry` (`enabled`, `trace_content`), `resilience` (`failure_threshold`, `cooldown_s`) and `output`
+(`language`: `ru` or `en`); see `config.example.yaml` for the defaults. `fallback_model`, `temperature`, the token
+caps of `budget`, `telemetry` and `resilience` apply to `answer` and `agent` (spec 09). Without `models.external`,
+`chat` never sends anything outside. Without the file, built-in defaults are used. Unknown keys are rejected, so
+the `routing` and `security` sections below are planned and not accepted yet. Approval of external requests is
+always on and has no config switch.
 The full target configuration:
 
 ```yaml
@@ -161,21 +166,31 @@ models:
   local:
     provider: ollama
     model: qwen3:8b
+    fallback_model: qwen3:4b   # answers when the primary fails or its circuit is open
   external:
     default: standard
     tiers:                  # the local model picks a tier, never a model name
       standard: anthropic/claude-haiku-5-5
       advanced: anthropic/claude-opus-5-5
 
-routing:
+routing:                    # planned
   prefer_local: true
   max_tool_calls: 3
 
 budget:
   max_request_cost_usd: 0.25
   max_session_cost_usd: 1.00
+  max_run_tokens: 200000      # one `answer` or `agent` command
 
-security:
+telemetry:
+  enabled: true               # local JSONL traces in .codalado/traces/
+  trace_content: false
+
+resilience:
+  failure_threshold: 3        # consecutive failures that open a model's circuit
+  cooldown_s: 30
+
+security:                     # planned
   detect_secrets: true
   confirm_file_changes: true
   confirm_code_execution: true   # approval before running generated code or tests
@@ -193,7 +208,8 @@ Run commands from the target Git repository once Codalado is installed and avail
 Implemented now: `doctor` (runtime, config, Ollama and local model checks), `ask` (local model only, no session
 context), `chat` (history kept in memory for the session; local answers stream), `explain FILE`, `index build|status`,
 `search [--lexical]`, `answer`, `bench search`, `agent`, `mcp serve`, `eval run|align` and the global `--config PATH` and `--verbose` options (`--verbose` logs each model request's
-model, latency and token counts, never its content). The other commands are planned. In `chat`, each message is
+model, latency and token counts, never its content, and warns when `answer` or `agent` switches to
+`models.local.fallback_model` or skips a model whose circuit is open). The other commands are planned. In `chat`, each message is
 routed first:
 
 - run/show requests for Git, Ruff or pytest are recognised without a model, but running them from the chat is
@@ -287,6 +303,7 @@ The MVP is designed around the following controls:
 - Workspace path restrictions and explicit approval for file changes.
 - Secret scanning and exact outgoing payload preview before every external request; cancellation prevents sending the payload.
 - Session-level cost tracking and configurable budget checks. Pre-request costs are estimates; actual usage is collected from the provider response when available.
+- `answer` and `agent` refuse a request before sending it, the local model's too, when its estimated input, its output limit or the command's total tokens would pass the `budget` caps (`max_input_tokens`, `max_output_tokens`, `max_run_tokens`).
 - Patch validation in a temporary workspace before writing to the original project.
 - Generated code and tests run only after approval of the exact command, in a temporary copy of the project, with a timeout and without secrets in the environment; network access is not isolated, and generated code never runs automatically.
 - Protection of existing uncommitted changes.
@@ -314,7 +331,7 @@ Future scope: persistent history, RAG over documentation, IDE integration, local
 make check
 ```
 
-`make check` runs Ruff (including its `S` security rules), import-linter architecture contracts (see `docs/adr/`), pytest and the offline eval gate; `make lint`, `make arch`, `make test` and `make eval-offline` run them separately. CI will use mock LLM clients so tests do not require a GPU or paid API credentials. Real-model checks will be separate. Evaluation will use a reproducible task set to measure routing accuracy, successful local task resolution, external API costs, token usage, latency, and patch/test success. No benchmark results are claimed before measurements are collected.
+`make check` runs Ruff (including its `S` security rules), import-linter architecture contracts (see `docs/adr/`), pytest and the offline eval gate; `make lint`, `make arch`, `make test` and `make eval-offline` run them separately. Tests and CI need no GPU, network or API credentials: models are scripted, network sockets are disabled, and the offline eval gate replays recorded model replies. Tests marked `real_llm` talk to a real Ollama daemon or external model and are deselected by default (`uv run pytest -m real_llm --force-enable-socket`; keys for external models come from a local `.env`, see `PROJECT.md`). Search quality is measured with `codalado bench search`, answers and agent runs with the eval suite below; routing accuracy and patch/test success are not measured yet.
 
 `codalado eval run` runs the golden dataset (`evals/datasets/golden.yaml`: RAG answers and agent runs, including
 abstention and adversarial cases) on a fixed commit of this repository in a temporary directory and checks it on

@@ -116,3 +116,6 @@ tmp/
 .DS_Store
 Thumbs.db
 /AGENTS.md
+
+# Personal notes kept out of the repository
+/DEMO_SCRIPT.md
